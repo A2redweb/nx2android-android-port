@@ -181,7 +181,7 @@ def start_job(argv, kind=''):
             try:
                 res = next((json.loads(l) for l in reversed(JOB['lines']) if l.startswith('{"ev": "result"')), {})
                 freed = clean_work((res.get('apk'), res.get('data')))
-                JOB['lines'].append(f'Deleted the working files: {freed / 1e9:.1f} GB of the phone storage used by the app is free again. The APK and data are in the output folder.')
+                JOB['lines'].append(f'Removed {freed / 1e9:.1f} GB of temporary build files. Completed APKs and data packs were preserved.')
             except Exception as e: JOB['lines'].append(f'Could not delete the working files: {e}')
         JOB['done'] = True
     threading.Thread(target=run, daemon=True).start()
@@ -203,6 +203,18 @@ def rm_tree(p):
 
 def build_dirs():
     return [d for d in GAMES.glob('*/*_build') if d.is_dir() and not d.is_symlink()]
+
+
+def finished_outputs(d):
+    """Find completed artifacts that may have been configured inside a porter work folder."""
+    found = set()
+    try:
+        found.update(_clean_path(p) for p in d.rglob('*.apk'))
+        found.update(_clean_path(p.parent) for p in d.rglob('nx2a-data.json')
+                     if p.parent.name.endswith('-data'))
+    except OSError:
+        pass
+    return found
 
 
 def dir_size(d):
@@ -284,6 +296,33 @@ def clean_work(keep_paths=()):
 
         prune(d)
     return freed
+
+def work_inventory():
+    """Separate disposable build work from final APK/data outputs in the same folder."""
+    working = outputs_size = 0
+    dirs = build_dirs()
+    for d in dirs:
+        outputs = finished_outputs(d)
+        working += _work_size_without(d, outputs)
+        outputs_size += sum(_entry_size(p) for p in outputs)
+    return {'bytes': working, 'outputs_bytes': outputs_size, 'dirs': [d.name for d in dirs]}
+
+
+def _entry_size(p):
+    try:
+        return p.lstat().st_size if p.is_symlink() or p.is_file() else dir_size(p)
+    except OSError:
+        return 0
+
+
+def _work_size_without(p, protected):
+    path = _clean_path(p)
+    if path in protected: return 0
+    nested = [x for x in protected if _within(path, x)]
+    if not nested: return _entry_size(p)
+    if p.is_dir() and not p.is_symlink():
+        return sum(_work_size_without(child, protected) for child in p.iterdir())
+    return 0
 
 
 PROTECTED = None
@@ -438,7 +477,7 @@ class H(BaseHTTPRequestHandler):
             except ValueError: return self.j({'error': (err or out)[-600:]})
         if u.path == '/api/config': return self.j(cfg())
         if u.path == '/api/lastlog': return self.j(last_build_log())
-        if u.path == '/api/work': return self.j({'bytes': sum(dir_size(d) for d in build_dirs()), 'dirs': [d.name for d in build_dirs()]})
+        if u.path == '/api/work': return self.j(work_inventory())
         if u.path == '/api/summary': return self.j({'running': not JOB['done'], 'kind': JOB['kind'], 'stage': JOB['stage'], 'frac': JOB['frac'], 'code': JOB['code'], 'seq': JOB['seq']})
         if u.path == '/api/job':
             since = int(q.get('since', ['0'])[0])
