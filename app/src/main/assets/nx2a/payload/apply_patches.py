@@ -349,4 +349,63 @@ optional_patch('shader scan progress events', 'nxnative/scripts/build_ipa_from_n
 """),
 ])
 
+
+# 5m. report real file-count progress while the data pack is assembled. The old callback only changed the step label,
+# so the final data-pack stage had no measurable fraction and the UI could only spin.
+optional_patch('data pack file progress', 'porter/datapack.py', 'NX2A_PACK_PROGRESS', [
+("""def link_tree(src, dst):   # (files, bytes)
+""", """def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
+"""),
+("""            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+""", """            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+            if on_file: on_file()
+"""),
+("""    n = b = 0
+    for what, src, sub in (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'), ('the system data', sysdata, 'sysdata'),
+                           *((f'mod {i + 1}\\'s RomFS files', m, f'{ROMFS_MODS}/{i}') for i, m in enumerate(romfs_mods))):
+""", """    n = b = 0
+    parts = (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'), ('the system data', sysdata, 'sysdata'),
+             *((f'mod {i + 1}\\'s RomFS files', m, f'{ROMFS_MODS}/{i}') for i, m in enumerate(romfs_mods)))
+    sets = {**profile.settings, **(settings or {})}
+    total = sum(1 for _, src, _ in parts if src for p in src.rglob('*') if p.is_file())
+    total += int(bool(shaders)) + len(files or {}) + 1 + int(bool(sets)) + 1
+    done = 0
+    def _nx2a_tick(what):
+        nonlocal done
+        done += 1
+        if progress: progress(what, done, total)
+    for what, src, sub in parts:
+"""),
+("""        if progress: progress(what)
+        dn, db = link_tree(src, tmp / sub); n += dn; b += db
+""", """        if progress: progress(what, done, total)
+        dn, db = link_tree(src, tmp / sub, lambda: _nx2a_tick(what)); n += dn; b += db
+"""),
+("""    if shaders: link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size   # none for an OpenGL ES game
+    for name, src in (files or {}).items(): shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+""", """    if shaders:
+        link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size
+        _nx2a_tick('Vulkan shaders')
+    for name, src in (files or {}).items():
+        shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+        _nx2a_tick('extra files')
+"""),
+("""    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    if sets := {**profile.settings, **(settings or {})}: (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+""", """    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    _nx2a_tick('environment settings')
+    if sets:
+        (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+        _nx2a_tick('settings')
+"""),
+("""    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+""", """    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+    _nx2a_tick('data-pack manifest')
+"""),
+])
+optional_patch('data pack progress events', 'porter/pipeline.py', 'NX2A_PACK_PROGRESS', [
+("""progress=lambda what: PROG.set(step=f'linking {what}'))""",
+ """progress=lambda what, done, total: PROG.set(step=f'linking {what}', done=done, total=total, unit='files'))"""),
+])
+
 sys.exit(1 if failed else 0)
