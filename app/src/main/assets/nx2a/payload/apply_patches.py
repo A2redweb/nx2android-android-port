@@ -356,4 +356,47 @@ patch('shared-storage data cleanup', 'porter/datapack.py', 'NX2A_RMTREE', [
                 _nx2a_time.sleep(0.25 * (_nx2a_try + 1))"""),
 ])
 
+
+# 5k. stream real file-scan progress during shader splitting (the upstream scanner normally prints only after every file has finished)
+patch('shader scan progress', 'nxnative/dm/gfx/tools/shader_split.py', 'NX2A_PROGRESS_SCAN', [
+("""import collections, concurrent.futures as cf, hashlib, json, os, re, struct, subprocess, sys
+""", """import collections, concurrent.futures as cf, hashlib, json, os, re, struct, subprocess, sys, time
+"""),
+("""    with cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, {}, zdicts)) as ex:
+        results += list(ex.map(scan_file, big)) + list(ex.map(scan_file, files, chunksize=16))
+""", """    with cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, {}, zdicts)) as ex:
+        # Keep completion order separate from result order: duplicate shader keys must retain the same first-source choice as upstream.
+        jobs = big + files
+        total, done, last = len(jobs), 0, time.monotonic()
+        completed = {}
+        pending = {ex.submit(scan_file, job): i for i, job in enumerate(jobs)}
+        print(f'NX2A_PROGRESS 0 {total}', flush=True)
+        while pending:
+            ready, _ = cf.wait(pending, timeout=1.0, return_when=cf.FIRST_COMPLETED)
+            for future in ready:
+                index = pending.pop(future)
+                completed[index] = future.result()
+                done += 1
+            now = time.monotonic()
+            if ready or now - last >= 1.0:
+                print(f'NX2A_PROGRESS {done} {total}', flush=True)
+                last = now
+        results += [completed[i] for i in range(total)]
+"""),
+])
+
+# 5l. turn shader scanner progress lines into live build progress events in the app
+patch('shader scan progress events', 'porter/pipeline.py', 'NX2A_PROGRESS_SCAN', [
+("""    run([py, repo / 'dm/gfx/tools/shader_split.py', ','.join(map(str, roms)), ','.join(map(str, mains)), tmp / 'pkg'] + [tmp / 'tables' / n for n in names], logs / 'shader_split.log', env=env)
+""", """    def _shader_scan_line(line):
+        if line.startswith('NX2A_PROGRESS '):
+            try:
+                done, total = (int(x) for x in line.split()[1:3])
+                PROG.set(done=done, total=total, unit='files')
+            except (ValueError, TypeError):
+                pass
+    run([py, repo / 'dm/gfx/tools/shader_split.py', ','.join(map(str, roms)), ','.join(map(str, mains)), tmp / 'pkg'] + [tmp / 'tables' / n for n in names], logs / 'shader_split.log', env=env, on_line=_shader_scan_line)
+"""),
+])
+
 sys.exit(1 if failed else 0)
