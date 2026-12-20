@@ -1,5 +1,5 @@
 {
- "version": 103,
+ "version": 104,
  "setup": 3,
  "porter_sha": "468937822219a56eb81da1aa2e40f05e8c453af2",
  "files": {
@@ -13,7 +13,7 @@
   "prebuilt_key.py": "7b15021b38f7fcecf4a7d6e016a4a0aaa21c77d8b33dc375338b53fb423999e5",
   "profiles/runefactoryguardiansofazuma.android.tsv": "78b445b4164356419ff1c67e4af9c71471b986b36c93964846addb15f65acf22",
   "server_state.py": "43eb08dbb456841f78cb56efc902a6642412b07431ae36fc61e4abbe78884802",
-  "webgui/index.html": "b9d73e185f5eb308dd62cfe5e6dd32d273fabf406cd31b2184e7c9cbf371f097",
+  "webgui/index.html": "524c4579ff4dee7995103180920d2221dfaad519454b3ee3dd7a702bbb558e5d",
   "webgui/server.py": "3cff006d583de1f1d8e2907a2f1e031393fb55f2b09a0d2c2b5c4d524d2b95ff"
  },
  "porter_track": "main",
