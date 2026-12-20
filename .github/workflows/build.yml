@@ -61,6 +61,12 @@ jobs:
           PY
           node --check /tmp/nx2a-webgui.js
           bash -n app/src/main/assets/nx2a/payload/inner_setup.sh
+      - name: Verify payload patches against the pinned upstream porter
+        run: |
+          SHA=$(python3 -c "import json; print(json.load(open('app/src/main/assets/nx2a/payload/payload.json'))['porter_sha'])")
+          mkdir -p /tmp/nx2a-upstream
+          curl -fsSL "https://codeload.github.com/shirai91/nx2android/tar.gz/$SHA" | tar -xz --strip-components=1 -C /tmp/nx2a-upstream
+          python3 app/src/main/assets/nx2a/payload/apply_patches.py /tmp/nx2a-upstream
       - name: Build APK on every main push and pull request
         id: chg
         run: |
