@@ -51,6 +51,14 @@ DEFAULT_OUT = '/sdcard/Switch/Ports'
 GAME_EXT = ('.nsp', '.xci', '.nsz', '.xcz')
 JOB = {'p': None, 'lines': [], 'done': True, 'code': None, 'kind': '', 'stage': '', 'frac': None, 'seq': 0}
 LOCK = threading.Lock()
+CANCEL = threading.Event()
+
+
+def job_active():
+    with LOCK:
+        return not JOB['done'] or bool(JOB.get('starting'))
+
+
 # Porter sync can involve a network download and extraction. Serialize it, but do not
 # make the local web UI wait for it during application startup.
 PORTER_LOCK = threading.Lock()
@@ -140,6 +148,7 @@ def need_porter(log=print):
 
 
 def porter(*args, timeout=120):
+    if job_active(): return '', 'A build task is running. Wait for it to finish before running porter checks.', 1
     if not need_porter():
         raise RuntimeError('porter sources are unavailable; sync failed, so the command was not started')
     r = subprocess.run([sys.executable, '-m', 'porter', *args], cwd=REPO, env=job_env(), capture_output=True, text=True, timeout=timeout)
@@ -165,8 +174,9 @@ def adb_ready():
 def start_job(argv, kind=''):
     """Returns at once: the preparation (porter sources, ready-made .NET tools: downloads that can take minutes) runs in the job's own thread, so the screen never waits on it."""
     with LOCK:
-        if (JOB['p'] and JOB['p'].poll() is None) or JOB.get('starting'): return False
-        JOB.update(lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True)
+        if not JOB['done']: return False
+        CANCEL.clear()
+        JOB.update(p=None, lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True)
 
     def job_log(message):
         line = str(message)
@@ -179,15 +189,21 @@ def start_job(argv, kind=''):
             if kind in ('port', 'tools', 'install'):
                 job_log('Preparing porter sources...')
                 if not need_porter(job_log): raise RuntimeError('porter installation or patch validation failed. See the porter sync messages above. The build was not started.')
+            if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
             tool_env = {}
             if kind in ('port', 'tools'):
                 job_log('Preparing ready-made .NET tools...'); tool_env = need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
+            if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
             if not REPO.is_dir() or not (REPO / 'porter' / 'cli.py').is_file(): raise RuntimeError(f'porter directory is missing or incomplete: {REPO}. The build was not started.')
             job_log('Starting the porter process...')
+            if CANCEL.is_set(): raise RuntimeError('Task cancelled before the porter process started.')
             p = subprocess.Popen(argv, cwd=REPO, env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
         except Exception as e:
-            JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['starting'] = False; JOB['done'] = True; return
-        JOB['p'] = p; JOB['starting'] = False
+            with LOCK:
+                JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['starting'] = False; JOB['done'] = True
+            return
+        with LOCK:
+            JOB['p'] = p; JOB['starting'] = False
         pump(p)
 
     def pump(p):
@@ -492,7 +508,7 @@ def build_port_args(o):
     if o.get('package'): a += ['--package', o['package']]
     for flag in ('touch', 'fps60', 'experimental', 'install', 'replace_signer'):
         if o.get(flag): a.append('--' + flag.replace('_', '-'))
-    if o.get('jobs'): a += ['--jobs', str(max(1, int(o['jobs'])))]
+    if o.get('jobs'): a += ['--jobs', str(min(8, max(1, int(o['jobs']))))]
     if (o.get('vulkan_driver') or '').strip(): a += ['--vulkan-driver', stage_driver(o['vulkan_driver'])]
     return a
 
@@ -643,9 +659,14 @@ class H(BaseHTTPRequestHandler):
             if op == 'connect' and 'connected to' in low and 'failed' not in low: adb_auto.save(connect=str(o['host']), paired=True)
             return self.j({'out': out})
         if u.path == '/api/cancel':
-            p = JOB['p']
-            if p and p.poll() is None: os.killpg(p.pid, signal.SIGKILL)
-            return self.j({'ok': True})
+            with LOCK:
+                if JOB['done']: return self.j({'ok': False, 'msg': 'No task is running.'})
+                CANCEL.set()
+                p = JOB['p']
+            if p and p.poll() is None:
+                try: os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError: pass
+            return self.j({'ok': True, 'stopping': True, 'msg': 'Cancellation requested. Any active download or setup step will finish before the porter is prevented from starting.'})
         if u.path == '/api/checkupdate':
             got = check_update(); return self.j({'ready': got or ver(OTA) > int(VERSION or 0), 'msg': UPD['msg']})
         if u.path == '/api/expfile':
@@ -668,14 +689,18 @@ class H(BaseHTTPRequestHandler):
             if (JOB['p'] and JOB['p'].poll() is None) or JOB.get('starting'): return self.j({'error': 'a job is running'})
             return self.j({'freed': clean_work()})
         if u.path == '/api/prebuilt':
-            need_porter(); rep = prebuilt.install()
+            if job_active(): return self.j({'error': 'A build task is running. Wait for it to finish.'}, 409)
+            if not need_porter(): return self.j({'error': 'Porter installation or patch validation failed. Repair the porter first.'}, 503)
+            rep = prebuilt.install()
             try: Path('/sdcard/Switch').mkdir(parents=True, exist_ok=True); Path('/sdcard/Switch/nx2android-prebuilt-report.txt').write_text('\n'.join(rep))
             except OSError: pass
             return self.j({'report': rep, 'state': prebuilt.state()})
         if u.path == '/api/porter_mode':   # off (default): the porter follows upstream's newest commit; on: the version known to work (payload.json porter_good). A switch for one port, never a change for everyone
+            if job_active(): return self.j({'ok': False, 'msg': 'A build task is running. Wait for it to finish before changing porter versions.'}, 409)
             porter_sync.set_mode('good' if o.get('mode') == 'good' else 'newest')
             ok, msg = sync_porter(); return self.j({'ok': ok, 'msg': msg, 'mode': porter_sync.mode(), 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit()})
         if u.path == '/api/repair':
+            if job_active(): return self.j({'ok': False, 'msg': 'A build task is running. Wait for it to finish before repairing the porter.'}, 409)
             ok, msg = sync_porter(force=True); return self.j({'ok': ok, 'msg': msg, 'porter': porter_sync.state()})
         if u.path == '/api/restart':
             threading.Timer(0.5, lambda: os._exit(75)).start(); return self.j({'ok': True})
