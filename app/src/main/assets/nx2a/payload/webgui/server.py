@@ -171,12 +171,13 @@ def adb_ready():
     except (ValueError, OSError, subprocess.TimeoutExpired, AttributeError): return False
 
 
-def start_job(argv, kind=''):
+def start_job(argv, kind='', options=None):
     """Returns at once: the preparation (porter sources, ready-made .NET tools: downloads that can take minutes) runs in the job's own thread, so the screen never waits on it."""
     with LOCK:
         if not JOB['done']: return False
         CANCEL.clear()
-        JOB.update(p=None, lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True)
+        opts = options or {}
+        JOB.update(p=None, lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True, keep=bool(opts.get('keep_work')), fps60=bool(opts.get('fps60')))
 
     def job_log(message):
         line = str(message)
@@ -195,6 +196,12 @@ def start_job(argv, kind=''):
                 job_log('Preparing ready-made .NET tools...'); tool_env = need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
             if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
             if not REPO.is_dir() or not (REPO / 'porter' / 'cli.py').is_file(): raise RuntimeError(f'porter directory is missing or incomplete: {REPO}. The build was not started.')
+            if kind == 'port':
+                argv = list(argv)
+                argv[3] = stage_folder(argv[3])
+                if '--vulkan-driver' in argv:
+                    driver_index = argv.index('--vulkan-driver')
+                    if driver_index + 1 < len(argv): argv[driver_index + 1] = stage_driver(argv[driver_index + 1])
             job_log('Starting the porter process...')
             if CANCEL.is_set(): raise RuntimeError('Task cancelled before the porter process started.')
             p = subprocess.Popen(argv, cwd=REPO, env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
@@ -204,6 +211,9 @@ def start_job(argv, kind=''):
             return
         with LOCK:
             JOB['p'] = p; JOB['starting'] = False
+        if CANCEL.is_set():
+            try: os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError: pass
         pump(p)
 
     def pump(p):
@@ -500,7 +510,7 @@ def check_game_folder(folder):
 
 def build_port_args(o):
     o = dict(o, folder=check_game_folder(o.get('folder')))
-    a = ['port', stage_folder(o['folder']), '--progress', 'json']
+    a = ['port', o['folder'], '--progress', 'json']
     out = o.get('out') or ('' if cfg().get('out') else DEFAULT_OUT)
     if out: a += ['-o', out]
     if o.get('app_name'): a += ['--app-name', o['app_name']]
@@ -509,7 +519,7 @@ def build_port_args(o):
     for flag in ('touch', 'fps60', 'experimental', 'install', 'replace_signer'):
         if o.get(flag): a.append('--' + flag.replace('_', '-'))
     if o.get('jobs'): a += ['--jobs', str(min(8, max(1, int(o['jobs']))))]
-    if (o.get('vulkan_driver') or '').strip(): a += ['--vulkan-driver', stage_driver(o['vulkan_driver'])]
+    if (o.get('vulkan_driver') or '').strip(): a += ['--vulkan-driver', o['vulkan_driver']]
     return a
 
 
@@ -632,8 +642,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/port':
             try: args = build_port_args(o)
             except (ValueError, OSError, Exception) as e: return self.j({'started': False, 'error': str(e)})
-            JOB['keep'] = bool(o.get('keep_work')); JOB['fps60'] = bool(o.get('fps60'))
-            return self.j({'started': start_job([sys.executable, '-m', 'porter', *args], 'port')})
+            return self.j({'started': start_job([sys.executable, '-m', 'porter', *args], 'port', o)})
         if u.path == '/api/install':   # the game data (and the APK, if it is not on the phone yet) over adb: the one way Android lets this app put files into Android/data
             if not adb_ready(): return self.j({'started': False, 'error': 'No adb device is connected. Open the Device tab: pair, connect, List devices, then try again.'})
             d = Path(o.get('data') or '')
