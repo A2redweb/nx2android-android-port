@@ -68,7 +68,7 @@ a{color:#ff9aaa;text-underline-offset:3px}
 <main>
 <section id="setup" class="on">
  <div class="intro"><h1>Your workspace</h1><p>Everything you need to prepare, build, and install Android ports from your phone.</p></div>
- <div class="card" id="overview"><b>At a glance</b><div class="sm" id="homeHealth">Checking your setup…</div><div class="row" style="margin-top:12px"><div class="mini-stat"><strong id="homeReady">—</strong><span>ready checks</span></div><div class="mini-stat"><strong id="homeStorage">—</strong><span>working files</span></div><div class="mini-stat"><strong id="homeBuild">Idle</strong><span>build status</span></div></div></div>
+ <div class="card" id="overview"><b>At a glance</b><div class="sm" id="homeHealth">Checking your setup…</div><div class="row" style="margin-top:12px"><div class="mini-stat"><strong id="homeReady">—</strong><span>ready checks</span></div><div class="mini-stat"><strong id="homeStorage">—</strong><span>temporary work</span></div><div class="mini-stat"><strong id="homeBuild">Idle</strong><span>build status</span></div></div></div>
  <div class="card" style="border-color:#754657;background:linear-gradient(135deg,#30212c,#1b1d27)">
   <b style="font-size:17px">Start here</b><div class="sm">New here? Check your setup first. Once the required tools are ready, choose a game and start its port.</div>
   <div class="row" style="margin-top:12px"><button class="b" onclick="tab('port')">Go to Port</button><button class="b g" onclick="doctor()">Check setup</button></div>
@@ -233,7 +233,7 @@ async function port(){
  try{
   let check=await api('/api/inspect',{folder});if(check.error)throw new Error(check.error);renderInspection(check);
   if(check.experimental&&!$('experimental').checked)throw new Error('This game has no Android profile yet. Open Advanced build options and enable Experimental to attempt it.');
-  if(check.derived&&!await ask('The selected game version does not exactly match the profile version. The port may be missing version-specific fixes. Continue anyway?','Continue port'))return;
+  if(check.derived&&!await ask('The selected game version does not exactly match the profile version. The port may be missing version-specific fixes. Continue anyway?','Continue port')){btn.disabled=false;btn.textContent='Start port';return;}
   let o={folder:folder,app_name:$('app_name').value,package:$('package').value,jobs:$('jobs').value,vulkan_driver:$('vkdriver').value,keep_work:$('keep_work').checked};
   ['touch','fps60','experimental','install','replace_signer'].forEach(k=>o[k]=$(k).checked);
   let r=await api('/api/port',o);if(r.error)throw new Error(r.error);if(!r.started)throw new Error('Another task is already running.');
