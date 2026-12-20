@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keeps /root/nx2android complete, at the pinned commit and patched. Safe to call often: it only downloads when files are missing or the pinned commit changed.
 The old tree is renamed aside before the new one goes in, so a failed step can never leave a half-deleted porter behind."""
-import io, json, os, shutil, subprocess, sys, tarfile, time, urllib.request
+import json, os, shutil, subprocess, sys, tarfile, time, urllib.request
 from pathlib import Path
 
 REPO = Path(os.environ.get('NX2A_REPO', Path.home() / 'nx2android'))
