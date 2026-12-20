@@ -63,11 +63,20 @@ def upstream_head():
     return sha
 
 
-def _download(url):
+def _download(url, destination):
+    """Stream the porter archive to disk instead of holding the entire tarball in RAM."""
+    destination = Path(destination)
     last = None
-    for _ in range(3):
-        try: return urllib.request.urlopen(url, timeout=60).read()
-        except Exception as e: last = e; time.sleep(2)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response, destination.open('wb') as out:
+                shutil.copyfileobj(response, out, 1 << 20)
+            return destination.stat().st_size
+        except Exception as e:
+            last = e
+            try: destination.unlink()
+            except OSError: pass
+            if attempt < 2: time.sleep(2)
     raise last
 
 
@@ -82,11 +91,13 @@ def patch():
 def _install(sha, log, must_patch):
     """Downloads sha, checks it is complete and that our patches still fit, then swaps it in. Raises on any problem and leaves the current tree untouched."""
     tmp = REPO.with_name(REPO.name + '.new')
+    archive = REPO.with_name(REPO.name + '.download')
     try:
         url = (os.environ.get('NX2A_PORTER_URL') or 'https://codeload.github.com/shirai91/nx2android/tar.gz/{sha}').format(sha=sha)
-        data = _download(url)
+        size = _download(url, archive)
+        log(f'porter archive downloaded ({size / (1024 * 1024):.1f} MiB); extracting')
         shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
-        with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as t:
+        with tarfile.open(archive, mode='r:gz') as t:
             t.extractall(tmp, filter='data') if hasattr(tarfile, 'data_filter') else t.extractall(tmp)
         kids = list(tmp.iterdir())
         src = kids[0] if len(kids) == 1 and kids[0].is_dir() else tmp
@@ -105,6 +116,8 @@ def _install(sha, log, must_patch):
         if old is not None: shutil.rmtree(old, ignore_errors=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        try: archive.unlink()
+        except OSError: pass
 
 
 def sync(force=False, log=print):
