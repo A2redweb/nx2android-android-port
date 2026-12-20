@@ -20,6 +20,7 @@ final class Tar {
         byte[] h = new byte[512];
         String longName = null, longLink = null, paxPath = null, paxLink = null;
         int entries = 0;
+        byte[] fileBuf = new byte[1 << 16];
         while (readFully(in, h, 512) == 512) {
             if (allZero(h)) break;
             String name = cstr(h, 0, 100);
@@ -64,12 +65,11 @@ final class Tar {
                     if (parent != null) parent.mkdirs();
                     f.delete();
                     try (OutputStream out = new FileOutputStream(f)) {
-                        byte[] buf = new byte[1 << 16];
                         long left = size;
                         while (left > 0) {
-                            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                            int n = in.read(fileBuf, 0, (int) Math.min(fileBuf.length, left));
                             if (n < 0) throw new IOException("tar ended inside " + clean);
-                            out.write(buf, 0, n);
+                            out.write(fileBuf, 0, n);
                             left -= n;
                         }
                     }
