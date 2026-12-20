@@ -100,28 +100,38 @@ def auto_porter():
         time.sleep(6 * 3600)
 
 
-def need_prebuilt():
+def need_prebuilt(log=print):
     """The .NET tools built in the cloud with runtimes that start on this phone. Returns True when they are active."""
     try:
-        if prebuilt.active(): return True
-        prebuilt.install()
+        if prebuilt.active():
+            log('ready-made .NET tools are already active')
+            return True
+        log('checking and installing ready-made .NET tools...')
+        report = prebuilt.install()
+        for line in report: log(line)
         return bool(prebuilt.active())
-    except Exception as e: print('prebuilt tools failed:', e, flush=True); return False
+    except Exception as e:
+        log(f'prebuilt tools failed: {e}')
+        return False
 
 
-def need_dotnet():
-    need_prebuilt()   # the standard .NET runtime does not start under proot on these phones; only the ready-made tools are used
+def need_dotnet(log=print):
+    need_prebuilt(log)   # the standard .NET runtime does not start under proot on these phones; only the ready-made tools are used
 
 
-def need_porter():
+def need_porter(log=print):
     try:
         # Check again after acquiring the lock: a background startup sync may have
         # completed while this request was waiting.
         with PORTER_LOCK:
             if not porter_sync.complete():
-                ok, msg = porter_sync.sync()
-                if not ok: print('porter sync failed:', msg, flush=True)
-    except Exception as e: print('porter sync failed:', e, flush=True)
+                log('checking porter sources...')
+                ok, msg = porter_sync.sync(log=log)
+                log(msg)
+                if not ok: log('porter sync failed: ' + msg)
+            else:
+                log('porter sources are ready')
+    except Exception as e: log('porter sync failed: ' + str(e))
 
 
 def porter(*args, timeout=120):
@@ -150,14 +160,20 @@ def start_job(argv, kind=''):
     """Returns at once: the preparation (porter sources, ready-made .NET tools: downloads that can take minutes) runs in the job's own thread, so the screen never waits on it."""
     with LOCK:
         if (JOB['p'] and JOB['p'].poll() is None) or JOB.get('starting'): return False
-        JOB.update(lines=[], done=False, code=None, kind=kind, stage='preparing', frac=None, seq=JOB['seq'] + 1, starting=True)
+        JOB.update(lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True)
+
+    def job_log(message):
+        line = str(message)
+        with LOCK:
+            JOB['lines'].append(line)
+            JOB['stage'] = line[:70]
 
     def run():
         try:
             if kind in ('port', 'tools', 'install'):
-                JOB['lines'].append('preparing: the porter...'); need_porter()
+                job_log('Preparing porter sources...'); need_porter(job_log)
             if kind in ('port', 'tools'):
-                JOB['lines'].append('preparing: the .NET tools...'); need_dotnet()   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
+                job_log('Preparing ready-made .NET tools...'); need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
             p = subprocess.Popen(argv, cwd=REPO, env=job_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
         except Exception as e:
             JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['starting'] = False; JOB['done'] = True; return
