@@ -19,6 +19,23 @@ def patch(name, rel, marker, edits):
     f.write_text(s); print(f'{name}: ok')
 
 
+def optional_patch(name, rel, marker, edits):
+    """Apply progress-only instrumentation when its upstream anchors still exist; never block a port over UI telemetry."""
+    global failed
+    f = repo / rel
+    try: source = f.read_text()
+    except OSError as e:
+        print(f'{name}: skipped (cannot read optional progress target: {e})')
+        return
+    if marker in source:
+        print(f'{name}: already')
+        return
+    if any(source.count(old) != 1 for old, _ in edits):
+        print(f'{name}: skipped (upstream layout changed; optional progress instrumentation)')
+        return
+    patch(name, rel, marker, edits)
+
+
 # 1. the NDK's own tools are x86-64: use the system clang/glslc with the NDK sysroot, the system clang's headers and the NDK's runtime libraries
 patch('arm host build', 'nxnative/dm/android/build.py', 'NX2A_ARM_HOST', [
 ("""host = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64' if sys.platform.startswith('linux') else 'darwin-x86_64'
@@ -291,7 +308,7 @@ patch('shared-storage data cleanup', 'porter/datapack.py', 'NX2A_RMTREE', [
 
 
 # 5k. stream real file-scan progress during shader splitting (the upstream scanner normally prints only after every file has finished)
-patch('shader scan progress', 'nxnative/dm/gfx/tools/shader_split.py', 'NX2A_PROGRESS_SCAN', [
+optional_patch('shader scan progress', 'nxnative/dm/gfx/tools/shader_split.py', 'NX2A_PROGRESS_SCAN', [
 ("""import collections, concurrent.futures as cf, hashlib, json, os, re, struct, subprocess, sys
 """, """import collections, concurrent.futures as cf, hashlib, json, os, re, struct, subprocess, sys, time
 """),
@@ -319,7 +336,7 @@ patch('shader scan progress', 'nxnative/dm/gfx/tools/shader_split.py', 'NX2A_PRO
 ])
 
 # 5l. turn shader scanner progress lines into live build progress events in the app
-patch('shader scan progress events', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PROGRESS_PIPELINE', [
+optional_patch('shader scan progress events', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PROGRESS_PIPELINE', [
 ("""    run([py, repo / 'dm/gfx/tools/shader_split.py', ','.join(map(str, roms)), ','.join(map(str, mains)), tmp / 'pkg'] + [tmp / 'tables' / n for n in names], logs / 'shader_split.log', env=env)
 """, """    def _shader_scan_line(line):
         if line.startswith('NX2A_PROGRESS '):
