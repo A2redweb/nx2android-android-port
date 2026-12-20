@@ -70,6 +70,29 @@ patch('package names', 'porter/pipeline.py', "'unknownnone.nx2android.'", [
 ('self.package = o.package or ap.package',
  "self.package = o.package or 'unknownnone.nx2android.' + (re.sub(r'^[^a-z]+|[^a-z0-9]', '', ap.name.lower()) or 'game')"),
 ])
+# 2b. reuse nx_extract when its sources, .NET SDK and output are unchanged (the upstream helper otherwise rebuilds and recopies it for every port)
+patch('nx_extract cache', 'porter/pipeline.py', 'NX2A_NXCACHE', [
+("PY = sys.executable\n", """def build_nx_extract_cached(dotnet, work, logs, env):
+    # The upstream helper builds into a temporary directory and replaces the output on every port.
+    # Keep a content-checked product beside this game's work folder instead.
+    src = NXNATIVE / 'dm/tools/nx_extract'
+    files = sorted(p for p in src.rglob('*') if p.is_file() and not {'bin', 'obj'} & set(p.relative_to(src).parts))
+    key = nsp.fingerprint(('files', files), ('cmd', [str(dotnet), '--version']), env=env)
+    out = work / 'tools/nx_extract'
+    exe = out / ('nx_extract.exe' if os.name == 'nt' else 'nx_extract')
+    receipt = work / 'tools/nx_extract.key'
+    if exe.is_file() and product_cache.reused(receipt, key, out) is not None:
+        return exe
+    result = nsp.build_nx_extract(NXNATIVE, work, logs, env)
+    product_cache.stamp(receipt, key, out, note='nx_extract')
+    return result
+
+
+PY = sys.executable
+"""),
+("nx = nsp.build_nx_extract(NXNATIVE, self.work, self.logs, self.env)", "nx = build_nx_extract_cached(self.tools['dotnet'], self.work, self.logs, self.env)  # NX2A_NXCACHE"),
+])
+
 # 3. prebuilt .NET tools (CI-built, a runtime that starts under proot): used when the app has installed and tested them (NX2A_PREBUILT)
 patch('prebuilt extractor', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PREBUILT', [
 ("""    nx = work / 'tools/nx_extract' / exe
