@@ -55,15 +55,16 @@ public class MainActivity extends Activity {
     private static final int SHIZUKU_PERMISSION_REQUEST = 7314;
     private String pendingDataPath = "";
     private String pendingDataPackage = "";
+    private boolean shizukuPermissionPending = false;
+    private boolean dataCopyRunning = false;
     private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
             (requestCode, grantResult) -> {
                 if (requestCode != SHIZUKU_PERMISSION_REQUEST) return;
+                shizukuPermissionPending = false;
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    String path = pendingDataPath, pkg = pendingDataPackage;
-                    pendingDataPath = ""; pendingDataPackage = "";
-                    if (!path.isEmpty()) copyDataPackWithShizuku(path, pkg);
+                    resumePendingDataCopy();
                 } else {
-                    pendingDataPath = ""; pendingDataPackage = "";
+                    clearPendingDataCopy();
                     dataCopyStatus("Shizuku permission was not granted. The data pack remains in the output folder.", false);
                 }
             };
@@ -173,6 +174,9 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
+        SharedPreferences transferPrefs = getSharedPreferences("nx2a", MODE_PRIVATE);
+        pendingDataPath = transferPrefs.getString("pending_data_path", "");
+        pendingDataPackage = transferPrefs.getString("pending_data_package", "");
 
         startForegroundService(new Intent(this, ProotService.class));
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -240,6 +244,11 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        h.postDelayed(this::resumePendingDataCopy, 400);
+    }
+
     @Override public void onBackPressed() {
         if (web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack();
         else moveTaskToBack(true);
@@ -284,29 +293,56 @@ public class MainActivity extends Activity {
                 dataCopyStatus("The data pack package does not match the APK. Nothing was copied.", false);
                 return;
             }
+            pendingDataPath = source.getAbsolutePath();
+            pendingDataPackage = packageName;
+            savePendingDataCopy();
             if (!Shizuku.pingBinder()) {
                 new AlertDialog.Builder(this)
                         .setTitle("Start Shizuku to install game data")
-                        .setMessage("The APK and data pack are ready. Start Shizuku, then return to nx2android and run the port again to transfer the data automatically.")
+                        .setMessage("The APK and data pack are ready. Start Shizuku, then return here. nx2android will resume the transfer automatically. You will not need to rebuild the game.")
                         .setPositiveButton("Open Shizuku", (d, w) -> {
                             Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
                             if (launch != null) startActivity(launch);
                             else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
                         })
                         .setNegativeButton("Later", null).show();
-                dataCopyStatus("Waiting for Shizuku. The data pack remains safely in the output folder.", false);
+                dataCopyStatus("Waiting for Shizuku. The data pack is saved and will transfer when Shizuku is running.", false);
                 return;
             }
-            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                pendingDataPath = source.getAbsolutePath();
-                pendingDataPackage = packageName;
-                Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST);
-                dataCopyStatus("Approve nx2android in Shizuku to move the data pack automatically.", false);
-                return;
-            }
-            copyDataPackWithShizuku(source.getAbsolutePath(), packageName);
+            resumePendingDataCopy();
         } catch (Exception e) {
             dataCopyStatus("Could not prepare automatic data installation: " + e.getMessage(), false);
+        }
+    }
+
+    private void savePendingDataCopy() {
+        getSharedPreferences("nx2a", MODE_PRIVATE).edit()
+                .putString("pending_data_path", pendingDataPath)
+                .putString("pending_data_package", pendingDataPackage).apply();
+    }
+
+    private void clearPendingDataCopy() {
+        pendingDataPath = ""; pendingDataPackage = "";
+        getSharedPreferences("nx2a", MODE_PRIVATE).edit()
+                .remove("pending_data_path").remove("pending_data_package").apply();
+    }
+
+    private void resumePendingDataCopy() {
+        if (pendingDataPath.isEmpty() || pendingDataPackage.isEmpty() || dataCopyRunning) return;
+        try {
+            if (!Shizuku.pingBinder()) return;
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                if (!shizukuPermissionPending) {
+                    shizukuPermissionPending = true;
+                    Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST);
+                    dataCopyStatus("Approve nx2android in Shizuku. The data transfer will resume automatically.", false);
+                }
+                return;
+            }
+            dataCopyRunning = true;
+            copyDataPackWithShizuku(pendingDataPath, pendingDataPackage);
+        } catch (Exception e) {
+            dataCopyStatus("Shizuku is not ready: " + e.getMessage(), false);
         }
     }
 
@@ -360,7 +396,9 @@ public class MainActivity extends Activity {
                     ? "Data pack installed in Android/data/" + packageName + "/files"
                     : "Automatic data transfer failed: " + error;
             runOnUiThread(() -> {
+                dataCopyRunning = false;
                 if (ok) {
+                    clearPendingDataCopy();
                     dataCopyProgress(1, 1);
                     dataCopyStatus(message, true);
                 } else dataCopyStatus(message, false);
