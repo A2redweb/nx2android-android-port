@@ -64,15 +64,20 @@ a{color:#ff9aaa;text-underline-offset:3px}
 </style></head><body>
 <header><b class="t"><i>nx2</i>android</b><span id="ver"></span><button onclick="checkUpdate()">Update</button><button id="quit" onclick="quit()" style="display:none">Quit</button></header>
 <div id="ban">An update is ready. <button onclick="restart()">Restart to apply</button></div>
-<nav><button class="on" data-t="setup">Home</button><button data-t="port">Port</button><button data-t="device">Device</button><button data-t="log">Log</button></nav>
+<nav><button class="on" data-t="home">Home</button><button data-t="setup">Setup</button><button data-t="port">Port</button><button data-t="device">Device</button><button data-t="log">Log</button></nav>
 <main>
-<section id="setup" class="on">
- <div class="intro"><h1>Your workspace</h1><p>Everything you need to prepare, build, and install Android ports from your phone.</p></div>
- <div class="card" id="overview"><b>At a glance</b><div class="sm" id="homeHealth">Checking your setup…</div><div class="row" style="margin-top:12px"><div class="mini-stat"><strong id="homeReady">—</strong><span>ready checks</span></div><div class="mini-stat"><strong id="homeStorage">—</strong><span>temporary work</span></div><div class="mini-stat"><strong id="homeBuild">Idle</strong><span>build status</span></div></div></div>
+<section id="home" class="on">
+ <div class="intro"><h1>nx2android</h1><p>Your Switch-to-Android porting workspace. Check your device, prepare a game, and build from one place.</p></div>
+ <div class="card" id="overview"><b>Workspace overview</b><div class="sm" id="homeHealth">Checking your setup…</div><div class="row" style="margin-top:12px"><div class="mini-stat"><strong id="homeReady">—</strong><span>setup checks</span></div><div class="mini-stat"><strong id="homeStorage">—</strong><span>temporary work</span></div><div class="mini-stat"><strong id="homeBuild">Idle</strong><span>build status</span></div></div></div>
  <div class="card" style="border-color:#754657;background:linear-gradient(135deg,#30212c,#1b1d27)">
-  <b style="font-size:17px">Start here</b><div class="sm">New here? Check your setup first. Once the required tools are ready, choose a game and start its port.</div>
-  <div class="row" style="margin-top:12px"><button class="b" onclick="tab('port')">Go to Port</button><button class="b g" onclick="doctor()">Check setup</button></div>
+  <b style="font-size:17px">Ready to port?</b><div class="sm">Choose a game folder, inspect its files and profile, then start the Android build. Your last port settings are kept on this device.</div>
+  <div class="row" style="margin-top:12px"><button class="b" onclick="tab('port')">Start a port</button><button class="b g" onclick="tab('setup')">Open setup</button></div>
  </div>
+ <div class="card"><b>Quick status</b><div class="sm">Your device requirements, keys and build tools are managed separately on the Setup page. You can return here at any time without losing your selected game.</div><div class="row"><button class="b g" onclick="tab('setup');doctor()">Run setup check</button><button class="b g" onclick="tab('log')">View build activity</button></div></div>
+ <div class="card"><b>Recent outputs</b><div class="sm" id="homeOutputs">Checking for completed ports…</div><div id="homeOutputList" class="sm"></div></div>
+</section>
+<section id="setup">
+ <div class="intro"><h1>Setup</h1><p>Install the required tools, check your environment, and save the paths used by the porter. You only need to do this once unless something changes.</p></div>
  <div class="card"><b>1. Prepare your phone</b><div class="sm" style="margin-bottom:12px">Green means ready. Red means required. Optional items can be skipped unless a game needs them.</div><div id="checks" class="sm">checking…</div><div class="row"><button class="b g" onclick="doctor()">Re-check</button><button class="b" onclick="tools()">Install missing tools</button></div>
  <div id="pstat" class="sm" style="margin-top:8px"></div><div class="row"><button class="b g" onclick="repair()">Update / repair porter</button></div><div class="sm" style="margin-top:8px"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pgood" onchange="porterMode()" style="width:auto;margin-top:3px"><span>Use the porter version known to work instead of upstream's newest. Leave this off normally; turn it on for one port if a port or a game breaks after an update, then turn it off again.</span></label></div><div class="row"><button class="b" onclick="prebuiltTools()">Install / check the ready-made tools</button></div><pre id="dnout" style="display:none"></pre>
  <div class="sm" style="margin-top:8px">First time: the build tools are about 1.5 GB. Keep 6 GB free plus twice the size of each game.</div></div>
