@@ -301,11 +301,16 @@ def work_inventory():
     """Separate disposable build work from final APK/data outputs in the same folder."""
     working = outputs_size = 0
     dirs = build_dirs()
+    outputs_all = set()
     for d in dirs:
         outputs = finished_outputs(d)
+        outputs_all.update(outputs)
         working += _work_size_without(d, outputs)
-        outputs_size += sum(_entry_size(p) for p in outputs)
-    return {'bytes': working, 'outputs_bytes': outputs_size, 'dirs': [d.name for d in dirs]}
+    # Do not double-count a file if a future output layout nests it inside a data pack.
+    roots = [p for p in outputs_all if not any(p != q and _within(q, p) for q in outputs_all)]
+    outputs_size = sum(_entry_size(p) for p in roots)
+    return {'bytes': working, 'outputs_bytes': outputs_size, 'outputs': sorted(p.name for p in roots),
+            'dirs': [d.name for d in dirs]}
 
 
 def _entry_size(p):
