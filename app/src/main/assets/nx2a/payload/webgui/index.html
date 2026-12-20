@@ -14,23 +14,72 @@ button.b{padding:11px 15px;border-radius:11px;border:1px solid transparent;backg
 pre{background:#101219;border:1px solid var(--line);border-radius:12px;padding:13px;max-height:46vh;overflow:auto;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;color:#d9dce7}.bar{height:7px;background:#101219;border-radius:20px;overflow:hidden;margin:12px 0}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#ffad9a);width:0;transition:width .25s}
 #dlg,#modal,#fmodal{position:fixed;inset:0;background:#05060bd9;display:none;padding:16px;overflow:auto;z-index:9;align-items:center;backdrop-filter:blur(8px)}#dlg .card,#modal .card,#fmodal .card{max-width:620px;margin:auto;width:100%;background:#1c1f29;border-color:#414654}#fmodal .card,#modal .card{max-width:760px}#fmodal .li{display:flex;gap:10px;align-items:center}#fmodal .li .nm{flex:1;word-break:break-all}#fmodal .sz{color:var(--muted);font-size:12px;white-space:nowrap}.li{padding:11px;border-bottom:1px solid var(--line)}a{color:#ff9aaa;text-decoration:none}a:hover{text-decoration:underline}
 @media(min-width:700px){main{padding-top:30px}.card{padding:21px}.intro h1{font-size:29px}}@media(max-width:480px){header{gap:7px;padding:9px 12px}header b.t{font-size:15px}header button{padding:7px 9px;font-size:12px}nav{top:57px;padding:7px 8px}nav button{min-width:68px;padding:9px 8px;font-size:12px}main{padding:17px 12px 36px}.card{padding:15px;border-radius:14px}.row{gap:7px}.row button{padding:10px 11px}.intro h1{font-size:22px}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* clearer hierarchy and a calmer, more guided mobile layout */
+:root{--accent:#ed7187;--accent2:#ff9aab;--surface:#1b1e28;--surface2:#252936;--line:#343948;--radius:18px}
+body{background:radial-gradient(ellipse at 50% -18%,#392431 0,transparent 46%),#101116}
+header{min-height:66px;padding-top:12px;padding-bottom:12px}
+header b.t{font-size:19px}
+nav{top:66px;padding-top:9px;padding-bottom:9px;gap:7px}
+nav button{border-radius:13px;min-height:42px}
+nav button.on{background:linear-gradient(135deg,#492b38,#302530);border-color:#875365;box-shadow:inset 0 1px #ffffff12}
+main{padding-top:26px}
+.intro{margin-bottom:20px}
+.intro h1{font-size:clamp(25px,5vw,32px);letter-spacing:-1px}
+.intro p{font-size:14px;max-width:560px}
+.card{background:linear-gradient(145deg,#20232e,#191b24);border-color:#343948;border-radius:18px;padding:20px;box-shadow:0 12px 32px #00000020}
+.card>b,.card>strong{font-size:16px;letter-spacing:-.2px}
+.card .sm{font-size:13px}
+.card label{margin-top:16px}
+button.b{min-height:45px;border-radius:12px;padding:12px 16px;font-size:13px;box-shadow:0 3px 12px #00000018}
+button.b:not(.g){background:linear-gradient(135deg,#f17b91,#e75f7a);color:#200f15}
+button.g{background:#292d39;border-color:#414757}
+button.g:hover{background:#333847}
+input[type=text],input[type=number]{min-height:46px;border-radius:12px}
+.ck{padding:13px 0}
+.ck b{font-size:13px}
+.dot{width:10px;height:10px}
+.bar{height:8px;background:#0e1016}
+section.on{animation:appear .18s ease}
+#setup .card:first-of-type{border-color:#754657;background:linear-gradient(145deg,#30212c,#1c1d27)}
+#setup .card:first-of-type>.row{margin-top:5px}
+#setup .card:first-of-type button.b:not(.g){flex:1.2}
+#port .card>b{display:flex;align-items:center;gap:8px}
+#port .card{margin-bottom:12px}
+details summary{padding:2px 0}
+details[open] summary{margin-bottom:8px;color:#ffadba}
+#log .card{border-color:#62404b}
+a{color:#ff9aaa;text-underline-offset:3px}
+@media(max-width:480px){
+ header{min-height:58px;padding:8px 12px}
+ nav{top:58px}
+ main{padding:18px 12px 38px}
+ .card{padding:17px}
+ .intro{margin-bottom:17px}
+ .row{align-items:stretch}
+ .row button{white-space:nowrap}
+}
 </style></head><body>
 <header><b class="t"><i>nx2</i>android</b><span id="ver"></span><button onclick="checkUpdate()">Update</button><button id="quit" onclick="quit()" style="display:none">Quit</button></header>
 <div id="ban">An update is ready. <button onclick="restart()">Restart to apply</button></div>
-<nav><button class="on" data-t="setup">Setup</button><button data-t="port">Port</button><button data-t="device">Device</button><button data-t="log">Log</button></nav>
+<nav><button class="on" data-t="setup">Home</button><button data-t="port">Port</button><button data-t="device">Device</button><button data-t="log">Log</button></nav>
 <main>
 <section id="setup" class="on">
- <div class="intro"><h1>Get ready to port</h1><p>Check your environment, install the required tools, then configure your output.</p></div>
- <div class="card"><b>1. Environment check</b><div class="sm" style="margin-bottom:12px">See what is ready and what still needs installing.</div><div id="checks" class="sm">checking…</div><div class="row"><button class="b g" onclick="doctor()">Re-check</button><button class="b" onclick="tools()">Download missing tools</button></div>
+ <div class="intro"><h1>Your workspace</h1><p>Everything you need to prepare, build, and install Android ports from your phone.</p></div>
+ <div class="card" style="border-color:#754657;background:linear-gradient(135deg,#30212c,#1b1d27)">
+  <b style="font-size:17px">Start here</b><div class="sm">New here? Check your setup first. Once the required tools are ready, choose a game and start its port.</div>
+  <div class="row" style="margin-top:12px"><button class="b" onclick="tab('port')">Go to Port</button><button class="b g" onclick="doctor()">Check setup</button></div>
+ </div>
+ <div class="card"><b>1. Prepare your phone</b><div class="sm" style="margin-bottom:12px">Green means ready. Red means required. Optional items can be skipped unless a game needs them.</div><div id="checks" class="sm">checking…</div><div class="row"><button class="b g" onclick="doctor()">Re-check</button><button class="b" onclick="tools()">Install missing tools</button></div>
  <div id="pstat" class="sm" style="margin-top:8px"></div><div class="row"><button class="b g" onclick="repair()">Update / repair porter</button></div><div class="sm" style="margin-top:8px"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pgood" onchange="porterMode()" style="width:auto;margin-top:3px"><span>Use the porter version known to work instead of upstream's newest. Leave this off normally; turn it on for one port if a port or a game breaks after an update, then turn it off again.</span></label></div><div class="row"><button class="b" onclick="prebuiltTools()">Install / check the ready-made tools</button></div><pre id="dnout" style="display:none"></pre>
  <div class="sm" style="margin-top:8px">First time: the build tools are about 1.5 GB. Keep 6 GB free plus twice the size of each game.</div></div>
- <div class="card"><b>2. Port settings</b><div class="sm">These settings are saved on this device.</div><label>prod.keys path (from your own Switch)</label><div class="row"><input type="text" id="keys" placeholder="/sdcard/switch/prod.keys"><button class="b g" style="flex:none" onclick="pick('keys',false)">Browse</button></div>
+ <div class="card"><b>2. Save your settings</b><div class="sm">Set your keys file and where completed ports should be saved. These stay on this device.</div><label>prod.keys path (from your own Switch)</label><div class="row"><input type="text" id="keys" placeholder="/sdcard/switch/prod.keys"><button class="b g" style="flex:none" onclick="pick('keys',false)">Browse</button></div>
  <label>Output folder (default /sdcard/Switch/Ports)</label><div class="row"><input type="text" id="outcfg" placeholder="/sdcard/Switch/Ports"><button class="b g" style="flex:none" onclick="pick('outcfg',true)">Browse</button></div>
  <button class="b" onclick="saveCfg()">Save settings</button><div class="sm" id="cfgmsg"></div></div>
 </section>
 <section id="port">
- <div class="intro"><h1>Port a game</h1><p>Choose your game files, review the options, and start the Android build.</p></div>
- <div class="card"><b>1. Select game files</b><div class="sm">Choose the folder containing your base game and any updates or DLC.</div><label>Game folder (base game, update and DLC: NSP / XCI / NSZ / XCZ)</label><div class="row"><input type="text" id="folder" placeholder="/sdcard/Switch/Games/MyGame"><button class="b g" style="flex:none" onclick="pick('folder',true)">Browse</button></div>
+ <div class="intro"><h1>Port a game</h1><p>Follow the three steps below. Advanced options are tucked away until you need them.</p></div>
+ <div class="card"><b>1. Choose your game</b><div class="sm">Choose the folder containing your base game and any updates or DLC.</div><label>Game folder (base game, update and DLC: NSP / XCI / NSZ / XCZ)</label><div class="row"><input type="text" id="folder" placeholder="/sdcard/Switch/Games/MyGame"><button class="b g" style="flex:none" onclick="pick('folder',true)">Browse</button></div>
  <button class="b g" onclick="inspect()">Inspect</button><div id="insp" class="sm" style="margin-top:8px"></div></div>
  <details class="card"><summary style="cursor:pointer;font-weight:700">2. Advanced build options <span class="sm"> · optional</span></summary><div style="padding-top:8px"><label>App name (optional)</label><input type="text" id="app_name">
  <label>Package (optional, default unknownnone.nx2android.&lt;game&gt;)</label><input type="text" id="package">
@@ -43,7 +92,7 @@ pre{background:#101219;border:1px solid var(--line);border-radius:12px;padding:1
  <div class="chk"><input type="checkbox" id="keep_work"><span>Keep the working files after the port (faster to port again, but uses a lot of storage)</span></div>
  <label>Build jobs (lower uses less RAM)</label><input type="number" id="jobs" value="3" min="1" max="8">
  </div></details>
- <div class="card"><b>3. Start build</b><div class="sm">Your selected game and build options are ready. Start when you are happy with the settings.</div><button class="b" onclick="port()" style="width:100%">Start port</button></div>
+ <div class="card"><b>3. Build your Android app</b><div class="sm">Your selected game and build options are ready. Start when you are happy with the settings.</div><button class="b" onclick="port()" style="width:100%">Start port</button></div>
  <div class="card"><b>Files and storage</b><div class="sm">Look through the private storage of this app (where games are staged and built) or your phone, and delete what you do not need.</div><div class="row"><button class="b g" onclick="fm('/root')">Open file manager</button></div></div>
  <div class="card"><b>Free space</b><div class="sm" id="workinfo">Working files of earlier ports take space in the private storage of this app.</div><div class="row"><button class="b g" onclick="workInfo()">Check</button><button class="b" onclick="cleanWork()">Delete working files</button></div></div>
  <div class="card" id="fin"><b>Finish</b><div class="sm">Install the APK, then copy the game data.</div>
@@ -54,7 +103,7 @@ pre{background:#101219;border:1px solid var(--line);border-radius:12px;padding:1
  <div class="sm" style="margin-top:8px">Without adb the data folder above must be copied by hand to <b>Android/data/&lt;package&gt;/files</b> (Android does not let apps do it). Instructions for rooted phones and for Shizuku:<br><a href="https://github.com/A2redweb/nx2android-android-port/blob/main/docs/COPY_DATA.md" target="_blank" rel="noopener">github.com/A2redweb/nx2android-android-port/blob/main/docs/COPY_DATA.md</a></div></div>
 </section>
 <section id="device">
- <div class="intro"><h1>Device connection</h1><p>Wireless debugging is optional. Connect only when you need automatic installation or data copying.</p></div>
+ <div class="intro"><h1>Device connection</h1><p>Optional. Pair once to enable automatic APK installation and game-data copying.</p></div>
  <div class="card"><div class="sm">Optional. Only needed for "Install with adb" or if copying data is blocked on your Android. Settings → Developer options → Wireless debugging → Pair device with pairing code.</div>
  <label>Pairing host:port</label><input type="text" id="phost" placeholder="localhost:37000"><label>Pairing code</label><input type="text" id="pcode"><button class="b g" onclick="adb('pair')">Pair</button>
  <label>Connect host:port</label><input type="text" id="chost" placeholder="localhost:38000"><button class="b" onclick="adb('connect')">Connect</button>
@@ -62,7 +111,7 @@ pre{background:#101219;border:1px solid var(--line);border-radius:12px;padding:1
  <div class="sm" style="margin-top:8px">Pair only once. After that the app finds the changing port and reconnects by itself whenever Wireless debugging is on (it checks about once a minute). Wireless debugging needs Wi-Fi to be connected.</div><pre id="adbout" style="margin-top:10px"></pre></div>
 </section>
 <section id="log">
- <div class="intro"><h1>Build activity</h1><p>Follow the current stage, check progress, or copy the log when troubleshooting.</p></div><div class="card"><div id="stage" class="sm">idle</div><div class="bar"><i id="pb"></i></div>
+ <div class="intro"><h1>Build activity</h1><p>Track the current build here. Detailed output is available below when you need to troubleshoot.</p></div><div class="card"><div id="stage" class="sm">idle</div><div class="bar"><i id="pb"></i></div>
  <div class="row"><button class="b g" onclick="cancel()">Cancel</button><button class="b g" onclick="copyLog()">Copy log</button></div></div><pre id="out"></pre></section>
 </main>
 <div id="dlg"><div class="card"><div id="dlgmsg" style="white-space:pre-wrap"></div><div class="row" style="margin-top:12px"><button class="b" id="dlgok">OK</button><button class="b g" id="dlgno">Cancel</button></div></div></div>
