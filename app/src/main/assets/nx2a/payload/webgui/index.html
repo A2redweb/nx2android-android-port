@@ -122,6 +122,7 @@ a{color:#ff9aaa;text-underline-offset:3px}
 <div id="modal"><div class="card"><div class="row" id="mnative" style="display:none"><button class="b" id="mnb" style="width:100%">Use Android file picker (SD card, USB…)</button></div><div id="mplaces" class="row" style="flex-wrap:wrap"></div><div id="mpath" class="sm"></div><div id="mlist"></div><div class="row"><button class="b" id="msel">Use this folder</button><button class="b g" onclick="modal.style.display='none'">Close</button></div></div></div>
 <script>
 const $=id=>document.getElementById(id),modal=$('modal'),fmodal=$('fmodal');let since=0,timer=null,raw=[];
+const escHtml=v=>String(v??'').replace(/[&<>"']/g,c=>c==='&'?'&amp;':c==='<'?'&lt;':c==='>'?'&gt;':c==='"'?'&quot;':'&#39;');
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 function tab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==t))}
 let sessWarned=false;
@@ -138,7 +139,7 @@ async function status(){try{const s=await api('/api/status');$('pstat').textCont
 async function checkUpdate(){$('ver').textContent='checking…';try{const r=await api('/api/checkupdate',{});await status();if(!r.ready)$('ver').textContent+=' · up to date'}catch(e){$('ver').textContent='check failed'}}
 async function restart(){await api('/api/restart',{});$('ban').textContent='Restarting…';const w=setInterval(async()=>{try{await api('/api/status');clearInterval(w);location.reload()}catch(e){}},1500)}
 async function doctor(){const d=await api('/api/doctor');if(d.error){$('checks').textContent=d.error;return}
- $('checks').innerHTML=d.checks.map(c=>`<div class="ck"><span class="dot ${c.ok?'ok':c.required?'no':'opt'}"></span><div><b>${c.name}</b><div class="sm">${c.detail}${c.fix&&!c.ok?'<br>→ '+c.fix:''}</div></div></div>`).join('')}
+ $('checks').innerHTML=d.checks.map(c=>`<div class="ck"><span class="dot ${c.ok?'ok':c.required?'no':'opt'}"></span><div><b>${escHtml(c.name)}</b><div class="sm">${escHtml(c.detail)}${c.fix&&!c.ok?'<br>→ '+c.fix:''}</div></div></div>`).join('')}
 async function loadCfg(){const c=await api('/api/config');$('keys').value=c.keys||'';$('outcfg').value=c.out||''}
 async function saveCfg(){const a=await api('/api/config',{key:'keys',value:$('keys').value});const b=await api('/api/config',{key:'out',value:$('outcfg').value});$('cfgmsg').textContent=(a.ok&&b.ok)?'saved':(a.msg||b.msg);doctor()}
 async function tools(){await api('/api/tools',{});tab('log');poll(true)}
@@ -172,10 +173,10 @@ let fmCur='/root';
 const hsz=n=>n==null?'':n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':n>=1e3?(n/1e3).toFixed(0)+' KB':n+' B';
 async function fm(path){fmCur=path||fmCur;const r=await api('/api/ls?path='+encodeURIComponent(fmCur)+'&hidden=1');const v=await api('/api/ls?path=/storage');
  const pl=[['App storage','/root'],['Games / builds','/root/games'],['Internal storage','/sdcard'],...(v.items||[]).filter(i=>i.d&&i.n!='emulated'&&i.n!='self').map(i=>['SD card '+i.n,'/storage/'+i.n])];
- $('fplaces').innerHTML=pl.map(a=>`<button class="b g" style="flex:none;margin:0 6px 6px 0" data-q="${a[1]}">${a[0]}</button>`).join('');
+ $('fplaces').innerHTML=pl.map(a=>`<button class="b g" style="flex:none;margin:0 6px 6px 0" data-q="${escHtml(a[1])}">${escHtml(a[0])}</button>`).join('');
  $('fplaces').querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>fm(b.dataset.q));
  fmCur=r.path;$('fpath').textContent=r.path+(r.error?' — '+r.error:'');$('fmsg').textContent='';
- $('flist').innerHTML=`<div class="li" data-up="${r.parent}">⬆ ..</div>`+r.items.map(i=>`<div class="li"><input type="checkbox" data-c="${r.path.replace(/\/$/,'')}/${i.n}"><span class="nm" data-p="${r.path.replace(/\/$/,'')}/${i.n}" data-d="${i.d}">${i.d?'📁':(i.l?'🔗':'📄')} ${i.n}</span><span class="sz">${hsz(i.s)}</span></div>`).join('');
+ $('flist').innerHTML=`<div class="li" data-up="${escHtml(r.parent)}">⬆ ..</div>`+r.items.map(i=>`<div class="li"><input type="checkbox" data-c="${r.path.replace(/\/$/,'')}/${i.n}"><span class="nm" data-p="${r.path.replace(/\/$/,'')}/${i.n}" data-d="${i.d}">${i.d?'📁':(i.l?'🔗':'📄')} ${escHtml(i.n)}</span><span class="sz">${hsz(i.s)}</span></div>`).join('');
  $('flist').querySelector('[data-up]').onclick=e=>fm(e.target.dataset.up);
  $('flist').querySelectorAll('[data-p]').forEach(e=>e.onclick=()=>{if(e.dataset.d=='true')fm(e.dataset.p)});fmodal.style.display='block'}
 function fmAll(){const c=[...$('flist').querySelectorAll('[data-c]')];const on=c.some(x=>!x.checked);c.forEach(x=>x.checked=on)}
@@ -206,11 +207,11 @@ async function tick(){const r=await api('/api/job?since='+since);since=r.next;
 async function details(){try{const d=await api('/api/lastlog');if(d.file){const t='--- '+d.file+' (last lines)\n'+d.tail+'\n';raw.push(t);$('out').textContent+='\n'+t;$('out').scrollTop=1e9}}catch(e){}}
 function copyLog(){const t=raw.join('\n');(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).catch(()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()});$('stage').textContent+=' · log copied'}
 async function places(id,dir){const r=await api('/api/ls?path=/storage');const v=(r.items||[]).filter(i=>i.d&&i.n!='emulated'&&i.n!='self').map(i=>['SD card '+i.n,'/storage/'+i.n]);
- const all=[['Internal storage','/sdcard'],...v];$('mplaces').innerHTML=all.map(a=>`<button class="b g" style="flex:none;margin:0 6px 6px 0" data-q="${a[1]}">${a[0]}</button>`).join('');
+ const all=[['Internal storage','/sdcard'],...v];$('mplaces').innerHTML=all.map(a=>`<button class="b g" style="flex:none;margin:0 6px 6px 0" data-q="${escHtml(a[1])}">${escHtml(a[0])}</button>`).join('');
  $('mplaces').querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>pick(id,dir,b.dataset.q))}
 function nx2aPicked(id,p){$(id).value=p;modal.style.display='none';if(id=='folder')drvLoad()}
 async function pick(id,dir,path){places(id,dir);if(window.NX2A&&NX2A.pick){$('mnative').style.display='flex';$('mnb').onclick=()=>{modal.style.display='none';NX2A.pick(id,!!dir)}}else $('mnative').style.display='none';path=path||($(id).value&&dir?$(id).value:'/sdcard');const r=await api('/api/ls?path='+encodeURIComponent(path));
- $('mpath').textContent=r.path+(r.error?' — '+r.error:'');$('mlist').innerHTML=`<div class="li" data-up="${r.parent}">⬆ ..</div>`+r.items.map(i=>`<div class="li" data-p="${r.path.replace(/\/$/,'')}/${i.n}" data-d="${i.d}">${i.d?'📁':'📄'} ${i.n}</div>`).join('');
+ $('mpath').textContent=r.path+(r.error?' — '+r.error:'');$('mlist').innerHTML=`<div class="li" data-up="${escHtml(r.parent)}">⬆ ..</div>`+r.items.map(i=>`<div class="li" data-p="${r.path.replace(/\/$/,'')}/${i.n}" data-d="${i.d}">${i.d?'📁':'📄'} ${escHtml(i.n)}</div>`).join('');
  $('mlist').querySelector('[data-up]').onclick=e=>pick(id,dir,e.target.dataset.up);
  $('mlist').querySelectorAll('[data-p]').forEach(e=>e.onclick=()=>{if(e.dataset.d=='true')pick(id,dir,e.dataset.p);else if(!dir){$(id).value=e.dataset.p;modal.style.display='none'}});
  $('msel').style.display=dir?'':'none';$('msel').onclick=()=>{$(id).value=r.path;modal.style.display='none';if(id=='folder')drvLoad()};modal.style.display='block'}
@@ -269,7 +270,7 @@ async function doctor(){
  $('homeReady').textContent=ready+'/'+checks.length;$('homeHealth').textContent=missing.length?missing.length+' required check(s) need attention. See the checklist below for fixes.':'Your required environment checks are passing.';
  }catch(e){$('homeHealth').textContent='Setup check unavailable: '+e.message}
 }
-async function workInfo(){let r=await api('/api/work'),size=(r.bytes/1e9).toFixed(1)+' GB',kept=((r.outputs_bytes||0)/1e9).toFixed(1)+' GB';$('workinfo').textContent=size+' of temporary work files from '+r.dirs.length+' port(s). Completed APKs and data packs: '+kept+' GB, excluded from cleanup.';$('homeStorage').textContent=size}
+async function workInfo(){let r=await api('/api/work'),size=(r.bytes/1e9).toFixed(1)+' GB',kept=((r.outputs_bytes||0)/1e9).toFixed(1)+' GB',names=(r.outputs||[]).slice(0,4).join(', ');$('workinfo').textContent=size+' of temporary work files from '+r.dirs.length+' port(s). Completed outputs inside those folders: '+kept+' GB, excluded from cleanup.'+(names?' Preserved: '+names:'');$('homeStorage').textContent=size}
 const nx2aDraft=['folder','app_name','package','jobs','vkdriver','touch','fps60','experimental','install','replace_signer','keep_work'];
 function nx2aSaveDraft(){try{let v={};nx2aDraft.forEach(k=>{let e=$(k);if(e)v[k]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('nx2a-port-draft',JSON.stringify(v))}catch(e){}}
 function nx2aRestoreDraft(){try{let v=JSON.parse(localStorage.getItem('nx2a-port-draft')||'{}');nx2aDraft.forEach(k=>{let e=$(k);if(e&&v[k]!==undefined){if(e.type==='checkbox')e.checked=!!v[k];else e.value=v[k]}});drvLoad()}catch(e){}}
