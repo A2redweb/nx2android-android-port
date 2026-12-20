@@ -61,10 +61,10 @@ def cfg():
     except (OSError, ValueError): return {}
 
 
-def job_env():
+def job_env(prebuilt_env=None):
     """The base environment plus the .NET workaround the probe found, if any."""
     e = dict(ENV)
-    e.update(prebuilt.env())   # the CI-built .NET tools, when they are installed and start
+    e.update(prebuilt.env() if prebuilt_env is None else prebuilt_env)
     return e
 
 
@@ -101,23 +101,26 @@ def auto_porter():
 
 
 def need_prebuilt(log=print):
-    """The .NET tools built in the cloud with runtimes that start on this phone. Returns True when they are active."""
+    """Ensure the phone-compatible tools are active and return their environment without re-hashing the porter tree."""
     try:
-        if prebuilt.active():
+        active = prebuilt.active()
+        if not active:
+            log('checking and installing ready-made .NET tools...')
+            report = prebuilt.install()
+            for line in report: log(line)
+            active = prebuilt.active()
+        else:
             log('ready-made .NET tools are already active')
-            return True
-        log('checking and installing ready-made .NET tools...')
-        report = prebuilt.install()
-        for line in report: log(line)
-        return bool(prebuilt.active())
+        if not active:
+            return {}
+        return {'NX2A_PREBUILT': active['dir'], 'NX2A_PREBUILT_DOTNET': active['wrapper']}
     except Exception as e:
         log(f'prebuilt tools failed: {e}')
-        return False
+        return {}
 
 
 def need_dotnet(log=print):
-    need_prebuilt(log)   # the standard .NET runtime does not start under proot on these phones; only the ready-made tools are used
-
+    return need_prebuilt(log)   # reuse the validated tool paths; do not hash the full porter source tree again
 
 def need_porter(log=print):
     try:
@@ -172,9 +175,11 @@ def start_job(argv, kind=''):
         try:
             if kind in ('port', 'tools', 'install'):
                 job_log('Preparing porter sources...'); need_porter(job_log)
+            tool_env = {}
             if kind in ('port', 'tools'):
-                job_log('Preparing ready-made .NET tools...'); need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
-            p = subprocess.Popen(argv, cwd=REPO, env=job_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
+                job_log('Preparing ready-made .NET tools...'); tool_env = need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
+            job_log('Starting the porter process...')
+            p = subprocess.Popen(argv, cwd=REPO, env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
         except Exception as e:
             JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['starting'] = False; JOB['done'] = True; return
         JOB['p'] = p; JOB['starting'] = False
