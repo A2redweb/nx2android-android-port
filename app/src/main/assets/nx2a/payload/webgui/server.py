@@ -191,12 +191,11 @@ def start_job(argv, kind=''):
                 elif devfail and JOB['code'] != 0:
                     JOB['lines'].append('HINT: this game\'s shaders need a device connected over adb. Device tab: pair (Settings > Developer options > Wireless debugging > Pair with code), connect, List devices; then port again.')
             except Exception: pass
-        if JOB['kind'] == 'port' and JOB['code'] == 0 and not JOB.get('keep'):
-            try:
-                res = next((json.loads(l) for l in reversed(JOB['lines']) if l.startswith('{"ev": "result"')), {})
-                freed = clean_work((res.get('apk'), res.get('data')))
-                JOB['lines'].append(f'Removed {freed / 1e9:.1f} GB of temporary build files. Completed APKs and data packs were preserved.')
-            except Exception as e: JOB['lines'].append(f'Could not delete the working files: {e}')
+        if JOB['kind'] == 'port' and JOB['code'] == 0:
+            # Never run destructive cleanup automatically after a successful port.
+            # The output folder can overlap a game's build directory on Android,
+            # and preserving the finished APK is more important than reclaiming space.
+            JOB['lines'].append('Port completed. Build files and APK were left untouched.')
         JOB['done'] = True
     threading.Thread(target=run, daemon=True).start()
     return True
