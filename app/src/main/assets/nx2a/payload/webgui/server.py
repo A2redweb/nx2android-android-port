@@ -198,7 +198,7 @@ def start_job(argv, kind='', options=None):
             if not REPO.is_dir() or not (REPO / 'porter' / 'cli.py').is_file(): raise RuntimeError(f'porter directory is missing or incomplete: {REPO}. The build was not started.')
             if kind == 'port':
                 argv = list(argv)
-                argv[3] = stage_folder(argv[3])
+                argv[4] = stage_folder(argv[4])
                 if '--vulkan-driver' in argv:
                     driver_index = argv.index('--vulkan-driver')
                     if driver_index + 1 < len(argv): argv[driver_index + 1] = stage_driver(argv[driver_index + 1])
