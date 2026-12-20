@@ -85,7 +85,7 @@ def patch():
     out = (r.stdout + r.stderr).strip()
     try: STATUS.write_text(out + f'\nexit {r.returncode}\n')
     except OSError: pass
-    return out
+    return r.returncode == 0, out
 
 
 def _install(sha, log, must_patch):
@@ -104,7 +104,7 @@ def _install(sha, log, must_patch):
         bad = missing(src)
         if bad: raise RuntimeError('the download is incomplete, missing ' + ', '.join(bad[:3]))
         r = subprocess.run([sys.executable, str(HERE / 'apply_patches.py'), str(src)], capture_output=True, text=True)
-        if r.returncode != 0 and must_patch: raise RuntimeError('our patches no longer fit this commit: ' + (r.stdout + r.stderr).strip().replace(chr(10), ' | ')[:300])
+        if r.returncode != 0: raise RuntimeError('our patches no longer fit this commit: ' + (r.stdout + r.stderr).strip().replace(chr(10), ' | ')[:500])
         (src / '.nx2a_sha').write_text(sha)
         old = None
         if REPO.exists():
@@ -121,33 +121,53 @@ def _install(sha, log, must_patch):
 
 
 def sync(force=False, log=print):
-    """Returns (ok, message). Follows upstream's newest commit when the payload says porter_track = main; the pinned commit is the known-good fallback."""
-    pl = _payload(); pinned = pl.get('porter_sha'); track = pl.get('porter_track') == 'main'
-    if mode() == 'good' and pl.get('porter_good'): pinned = pl['porter_good']; track = False   # the person's switch: the version known to work, not upstream's newest
+    """Install a fully patched porter. Never report success for an incomplete or unpatched tree."""
+    pl = _payload()
+    pinned = pl.get('porter_sha')
+    track = pl.get('porter_track') == 'main'
+    if mode() == 'good' and pl.get('porter_good'):
+        pinned = pl['porter_good']; track = False
     try: have = (REPO / '.nx2a_sha').read_text().strip()
     except OSError: have = ''
     target = pinned
     if track:
         try: target = upstream_head()
-        except Exception as e: log(f'cannot ask GitHub for the newest porter ({e}); keeping {have[:9] or pinned[:9]}'); target = have or pinned
+        except Exception as e:
+            log(f'cannot ask GitHub for the newest porter ({e}); keeping {have[:9] or pinned[:9]}')
+            target = have or pinned
+
     if not force and complete() and have == target:
-        patch(); return True, 'porter ready (' + have[:9] + ')'
+        ok, out = patch()
+        return (True, 'porter ready (' + have[:9] + ')') if ok else (False, 'porter patch validation failed: ' + out)
+
     msgs = []
-    for sha, must in ((target, True), (pinned, False)):
-        if not sha or (sha == pinned and sha == target and msgs): break
-        if complete() and have == sha and not force: patch(); return True, ' ; '.join(msgs + ['staying on ' + have[:9]])
+    candidates = []
+    for sha, required in ((target, True), (pinned, True)):
+        if sha and all(sha != existing for existing, _ in candidates):
+            candidates.append((sha, required))
+    for sha, required in candidates:
+        if complete() and have == sha and not force:
+            ok, out = patch()
+            if ok: return True, ' ; '.join(msgs + ['staying on ' + have[:9]])
+            msgs.append('existing porter patch validation failed: ' + out)
+            continue
         log(f'downloading the porter ({sha[:9]})')
         try:
-            _install(sha, log, must_patch=must)
-            patch(); return True, ' ; '.join(msgs + [f'porter {sha[:9]} installed and patched'])
+            _install(sha, log, must_patch=required)
+            ok, out = patch()
+            if not ok: raise RuntimeError('installed porter failed patch validation: ' + out)
+            return True, ' ; '.join(msgs + [f'porter {sha[:9]} installed and patched'])
         except Exception as e:
-            m = f'porter {sha[:9]} not installed: {e}'; log(m); msgs.append(m)
+            m = f'porter {sha[:9]} not installed: {e}'
+            log(m); msgs.append(m)
             if complete() and sha == target and track:
-                # keep what works rather than fall back further
-                patch(); return True, ' ; '.join(msgs + [f'keeping {have[:9] or "the current porter"}'])
+                ok, out = patch()
+                if ok: return True, ' ; '.join(msgs + [f'keeping the working porter {have[:9] or "already installed"}'])
+                msgs.append('current porter patch validation failed: ' + out)
+
     try: STATUS.write_text(' ; '.join(msgs) + '\n')
     except OSError: pass
-    return complete(), ' ; '.join(msgs) or 'porter unavailable'
+    return False, ' ; '.join(msgs) or 'porter unavailable'
 
 
 if __name__ == '__main__':
