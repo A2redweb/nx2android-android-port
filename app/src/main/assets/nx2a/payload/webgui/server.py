@@ -51,6 +51,9 @@ DEFAULT_OUT = '/sdcard/Switch/Ports'
 GAME_EXT = ('.nsp', '.xci', '.nsz', '.xcz')
 JOB = {'p': None, 'lines': [], 'done': True, 'code': None, 'kind': '', 'stage': '', 'frac': None, 'seq': 0}
 LOCK = threading.Lock()
+# Porter sync can involve a network download and extraction. Serialize it, but do not
+# make the local web UI wait for it during application startup.
+PORTER_LOCK = threading.Lock()
 
 
 def cfg():
@@ -81,12 +84,18 @@ def check_update():
         UPD.update(t=time.time(), msg=f'update check failed: {e}'); return False
 
 
+def sync_porter(force=False):
+    """Serialize porter updates so startup, jobs and maintenance cannot replace the tree concurrently."""
+    with PORTER_LOCK:
+        return porter_sync.sync(force=force)
+
+
 def auto_porter():
     """Follows upstream's newest commit, but never swaps the porter while a job is running."""
     time.sleep(60)
     while True:
         try:
-            if JOB['done']: porter_sync.sync()
+            if JOB['done']: sync_porter()
         except Exception as e: print('porter follow failed:', e, flush=True)
         time.sleep(6 * 3600)
 
@@ -106,7 +115,12 @@ def need_dotnet():
 
 def need_porter():
     try:
-        if not porter_sync.complete(): porter_sync.sync()
+        # Check again after acquiring the lock: a background startup sync may have
+        # completed while this request was waiting.
+        with PORTER_LOCK:
+            if not porter_sync.complete():
+                ok, msg = porter_sync.sync()
+                if not ok: print('porter sync failed:', msg, flush=True)
     except Exception as e: print('porter sync failed:', e, flush=True)
 
 
@@ -601,17 +615,19 @@ class H(BaseHTTPRequestHandler):
             return self.j({'report': rep, 'state': prebuilt.state()})
         if u.path == '/api/porter_mode':   # off (default): the porter follows upstream's newest commit; on: the version known to work (payload.json porter_good). A switch for one port, never a change for everyone
             porter_sync.set_mode('good' if o.get('mode') == 'good' else 'newest')
-            ok, msg = porter_sync.sync(); return self.j({'ok': ok, 'msg': msg, 'mode': porter_sync.mode(), 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit()})
+            ok, msg = sync_porter(); return self.j({'ok': ok, 'msg': msg, 'mode': porter_sync.mode(), 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit()})
         if u.path == '/api/repair':
-            ok, msg = porter_sync.sync(force=True); return self.j({'ok': ok, 'msg': msg, 'porter': porter_sync.state()})
+            ok, msg = sync_porter(force=True); return self.j({'ok': ok, 'msg': msg, 'porter': porter_sync.state()})
         if u.path == '/api/restart':
             threading.Timer(0.5, lambda: os._exit(75)).start(); return self.j({'ok': True})
         self.send('not found', 'text/plain', 404)
 
 
 if __name__ == '__main__':
-    need_porter()
+    # Bind the local UI immediately. The initial porter clone can take a while on
+    # mobile data; do it in the background so the app becomes usable first.
+    threading.Thread(target=need_porter, name='nx2a-porter-bootstrap', daemon=True).start()
     threading.Thread(target=auto_porter, daemon=True).start()
     threading.Thread(target=adb_auto.loop, args=(ENV, lambda: not JOB['done']), daemon=True).start()
-    print(f'nx2android GUI {VERSION} on 127.0.0.1:{PORT} (porter: {REPO})', flush=True)
+    print(f'nx2android GUI {VERSION} on 127.0.0.1:{PORT} (porter: {REPO}; initial sync in background)', flush=True)
     ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
