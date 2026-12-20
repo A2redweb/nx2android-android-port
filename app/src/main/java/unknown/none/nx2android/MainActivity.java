@@ -37,6 +37,8 @@ import android.widget.Toast;
 
 import androidx.core.content.FileProvider;
 
+import rikka.shizuku.Shizuku;
+
 import java.io.File;
 
 public class MainActivity extends Activity {
@@ -47,6 +49,21 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private String loadedToken = "";
     private String lastLogSnapshot = "";
+    private static final int SHIZUKU_PERMISSION_REQUEST = 7314;
+    private String pendingDataPath = "";
+    private String pendingDataPackage = "";
+    private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
+            (requestCode, grantResult) -> {
+                if (requestCode != SHIZUKU_PERMISSION_REQUEST) return;
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    String path = pendingDataPath, pkg = pendingDataPackage;
+                    pendingDataPath = ""; pendingDataPackage = "";
+                    if (!path.isEmpty()) copyDataPackWithShizuku(path, pkg);
+                } else {
+                    pendingDataPath = ""; pendingDataPackage = "";
+                    dataCopyStatus("Shizuku permission was not granted. The data pack remains in the output folder.", false);
+                }
+            };
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -152,6 +169,7 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "NX2A");
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
 
         startForegroundService(new Intent(this, ProotService.class));
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -214,6 +232,11 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    @Override protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener);
+        super.onDestroy();
+    }
+
     @Override public void onBackPressed() {
         if (web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack();
         else moveTaskToBack(true);
@@ -236,6 +259,129 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, "Install failed: " + e, Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** Automatically copies the completed pack into this game's Android/data files directory. */
+    private void requestDataPackCopy(String path, String packageName) {
+        try {
+            if (path == null || packageName == null ||
+                    !packageName.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
+                dataCopyStatus("The porter did not return a valid data-pack path or package name.", false);
+                return;
+            }
+            File source = new File(path).getCanonicalFile();
+            File marker = new File(source, "nx2a-data.json");
+            if (!source.isDirectory() || !marker.isFile()) {
+                dataCopyStatus("The finished data pack could not be found: " + source, false);
+                return;
+            }
+            org.json.JSONObject info = new org.json.JSONObject(
+                    new String(java.nio.file.Files.readAllBytes(marker.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+            if (!packageName.equals(info.optString("package"))) {
+                dataCopyStatus("The data pack package does not match the APK. Nothing was copied.", false);
+                return;
+            }
+            if (!Shizuku.pingBinder()) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Start Shizuku to install game data")
+                        .setMessage("The APK and data pack are ready. Start Shizuku, then return to nx2android and run the port again to transfer the data automatically.")
+                        .setPositiveButton("Open Shizuku", (d, w) -> {
+                            Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+                            if (launch != null) startActivity(launch);
+                            else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
+                        })
+                        .setNegativeButton("Later", null).show();
+                dataCopyStatus("Waiting for Shizuku. The data pack remains safely in the output folder.", false);
+                return;
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                pendingDataPath = source.getAbsolutePath();
+                pendingDataPackage = packageName;
+                Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST);
+                dataCopyStatus("Approve nx2android in Shizuku to move the data pack automatically.", false);
+                return;
+            }
+            copyDataPackWithShizuku(source.getAbsolutePath(), packageName);
+        } catch (Exception e) {
+            dataCopyStatus("Could not prepare automatic data installation: " + e.getMessage(), false);
+        }
+    }
+
+    private void copyDataPackWithShizuku(String source, String packageName) {
+        dataCopyStatus("Preparing automatic data-pack transfer…", false);
+        new Thread(() -> {
+            int exit = -1;
+            String error = "";
+            try {
+                String script = "set -eu\n" +
+                        "src=" + shellQuote(source) + "\n" +
+                        "dst=" + shellQuote("/sdcard/Android/data/" + packageName + "/files") + "\n" +
+                        "[ -d \"$src\" ] || { echo 'Data-pack source disappeared'; exit 2; }\n" +
+                        "[ -f \"$src/nx2a-data.json\" ] || { echo 'Data-pack manifest is missing'; exit 2; }\n" +
+                        "mkdir -p \"$dst\"\n" +
+                        "total=$(find \"$src\" -type f -exec wc -c {} + | awk '{s += $1} END {printf \"%.0f\", s}')\n" +
+                        "done_bytes=0\n" +
+                        "find \"$src\" -type f | while IFS= read -r f; do\n" +
+                        "  rel=${f#\"$src\"/}\n" +
+                        "  [ \"$rel\" = 'nx2a-data.json' ] && continue\n" +
+                        "  size=$(wc -c < \"$f\" | tr -d ' ')\n" +
+                        "  mkdir -p \"$dst/$(dirname \"$rel\")\"\n" +
+                        "  cat \"$f\" > \"$dst/$rel\"\n" +
+                        "  done_bytes=$((done_bytes + size))\n" +
+                        "  printf 'NX2A_PROGRESS:%s:%s\\n' \"$done_bytes\" \"$total\"\n" +
+                        "done\n" +
+                        "size=$(wc -c < \"$src/nx2a-data.json\" | tr -d ' ')\n" +
+                        "cat \"$src/nx2a-data.json\" > \"$dst/nx2a-data.json\"\n" +
+                        "done_bytes=$((done_bytes + size))\n" +
+                        "printf 'NX2A_PROGRESS:%s:%s\\n' \"$done_bytes\" \"$total\"\n" +
+                        "test -s \"$dst/nx2a-data.json\"\n" +
+                        "echo NX2A_COPY_OK\n";
+                Process process = Shizuku.newProcess(new String[]{"sh", "-c", script + " 2>&1"}, null, null);
+                if (process == null) throw new IOException("Shizuku did not start the shell process.");
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (line.startsWith("NX2A_PROGRESS:")) {
+                            String[] parts = line.substring(14).split(":", 2);
+                            if (parts.length == 2) dataCopyProgress(Long.parseLong(parts[0]), Long.parseLong(parts[1]));
+                        } else if (!line.equals("NX2A_COPY_OK")) error = line;
+                    }
+                }
+                exit = process.waitFor();
+                if (exit != 0 && error.isEmpty()) error = "Shell copy exited with code " + exit;
+            } catch (Exception e) {
+                error = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            final boolean ok = exit == 0;
+            final String message = ok
+                    ? "Data pack installed in Android/data/" + packageName + "/files"
+                    : "Automatic data transfer failed: " + error;
+            runOnUiThread(() -> {
+                if (ok) {
+                    dataCopyProgress(1, 1);
+                    dataCopyStatus(message, true);
+                } else dataCopyStatus(message, false);
+            });
+        }, "nx2a-shizuku-copy").start();
+    }
+
+    private static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    private void dataCopyProgress(long done, long total) {
+        runOnUiThread(() -> {
+            if (web == null) return;
+            web.evaluateJavascript("nx2aDataCopyProgress(" + Math.max(0, done) + "," + Math.max(0, total) + ")", null);
+        });
+    }
+
+    private void dataCopyStatus(String message, boolean success) {
+        runOnUiThread(() -> {
+            if (web == null) return;
+            web.evaluateJavascript("nx2aDataCopyStatus(" + org.json.JSONObject.quote(message) + "," + success + ")", null);
+            Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+        });
     }
 
     private String pickId = "";
@@ -283,6 +429,9 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void installApk(String path) { runOnUiThread(() -> doInstall(path)); }
+        @JavascriptInterface public void installDataPack(String path, String packageName) {
+            runOnUiThread(() -> requestDataPackCopy(path, packageName));
+        }
 
         @JavascriptInterface public void quit() {
             runOnUiThread(() -> {
