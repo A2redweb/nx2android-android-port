@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """nx2android phone GUI: a local web app (stdlib only) that drives `python -m porter`. Only the app itself can use it: a random token, a Host check and a same-site cookie guard every request."""
-import contextlib, glob, hmac, http.cookies, io, json, os, re, select, signal, subprocess, sys, threading, time
+import contextlib, glob, hashlib, hmac, http.cookies, io, json, os, re, select, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -62,6 +62,7 @@ def job_active():
 # Porter sync can involve a network download and extraction. Serialize it, but do not
 # make the local web UI wait for it during application startup.
 PORTER_LOCK = threading.Lock()
+PREBUILT_LOCK = threading.Lock()
 
 
 def cfg():
@@ -111,17 +112,18 @@ def auto_porter():
 def need_prebuilt(log=print):
     """Ensure the phone-compatible tools are active and return their environment without re-hashing the porter tree."""
     try:
-        active = prebuilt.active()
-        if not active:
-            log('checking and installing ready-made .NET tools...')
-            report = prebuilt.install()
-            for line in report: log(line)
+        with PREBUILT_LOCK:
             active = prebuilt.active()
-        else:
-            log('ready-made .NET tools are already active')
-        if not active:
-            return {}
-        return {'NX2A_PREBUILT': active['dir'], 'NX2A_PREBUILT_DOTNET': active['wrapper']}
+            if not active:
+                log('checking and installing ready-made .NET tools...')
+                report = prebuilt.install()
+                for line in report: log(line)
+                active = prebuilt.active()
+            else:
+                log('ready-made .NET tools are already active')
+            if not active:
+                return {}
+            return {'NX2A_PREBUILT': active['dir'], 'NX2A_PREBUILT_DOTNET': active['wrapper']}
     except Exception as e:
         log(f'prebuilt tools failed: {e}')
         return {}
@@ -469,7 +471,8 @@ def stage_folder(folder):
     p = Path(folder)
     if not str(p).startswith(('/sdcard', '/storage')): return str(p)
     slug = re.sub(r'[^A-Za-z0-9._-]+', '_', p.name) or 'game'
-    d = GAMES / slug; d.mkdir(parents=True, exist_ok=True)
+    source_id = hashlib.sha256(str(p.resolve()).encode('utf-8')).hexdigest()[:10]
+    d = GAMES / f'{slug}-{source_id}'; d.mkdir(parents=True, exist_ok=True)
     for old in d.iterdir():   # links left by an earlier port of this folder: the game files may have been moved or deleted since, and a dangling link crashes the porter
         if old.is_symlink() and old.suffix.lower() in GAME_EXT: old.unlink()
     for f in p.iterdir():
@@ -706,14 +709,16 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/prebuilt':
             if job_active(): return self.j({'error': 'A build task is running. Wait for it to finish.'}, 409)
             if not need_porter(): return self.j({'error': 'Porter installation or patch validation failed. Repair the porter first.'}, 503)
-            rep = prebuilt.install()
+            with PREBUILT_LOCK: rep = prebuilt.install()
             try: Path('/sdcard/Switch').mkdir(parents=True, exist_ok=True); Path('/sdcard/Switch/nx2android-prebuilt-report.txt').write_text('\n'.join(rep))
             except OSError: pass
             return self.j({'report': rep, 'state': prebuilt.state()})
         if u.path == '/api/porter_mode':   # off (default): the porter follows upstream's newest commit; on: the version known to work (payload.json porter_good). A switch for one port, never a change for everyone
             if job_active(): return self.j({'ok': False, 'msg': 'A build task is running. Wait for it to finish before changing porter versions.'}, 409)
-            porter_sync.set_mode('good' if o.get('mode') == 'good' else 'newest')
-            ok, msg = sync_porter(); return self.j({'ok': ok, 'msg': msg, 'mode': porter_sync.mode(), 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit()})
+            with PORTER_LOCK:
+                porter_sync.set_mode('good' if o.get('mode') == 'good' else 'newest')
+                ok, msg = porter_sync.sync()
+            return self.j({'ok': ok, 'msg': msg, 'mode': porter_sync.mode(), 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit()})
         if u.path == '/api/repair':
             if job_active(): return self.j({'ok': False, 'msg': 'A build task is running. Wait for it to finish before repairing the porter.'}, 409)
             ok, msg = sync_porter(force=True); return self.j({'ok': ok, 'msg': msg, 'porter': porter_sync.state()})
