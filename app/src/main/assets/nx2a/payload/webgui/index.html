@@ -42,8 +42,8 @@ pre{background:#101219;border:1px solid var(--line);border-radius:12px;padding:1
  <label>Custom Vulkan driver for this game (optional): a Turnip/Mesa .so, or a .zip that holds one</label><div class="row"><input type="text" id="vkdriver" placeholder="/sdcard/Switch/Drivers/libvulkan_freedreno.so"><button class="b g" style="flex:none" onclick="pick('vkdriver',false)">Browse</button></div><div class="sm">Remembered per game folder: each game can use its own driver.</div>
  <div class="chk"><input type="checkbox" id="keep_work"><span>Keep the working files after the port (faster to port again, but uses a lot of storage)</span></div>
  <label>Build jobs (lower uses less RAM)</label><input type="number" id="jobs" value="3" min="1" max="8">
- <button class="b" onclick="port()">Port</button></div>
  </div></details>
+ <div class="card"><b>3. Start build</b><div class="sm">Your selected game and build options are ready. Start when you are happy with the settings.</div><button class="b" onclick="port()" style="width:100%">Start port</button></div>
  <div class="card"><b>Files and storage</b><div class="sm">Look through the private storage of this app (where games are staged and built) or your phone, and delete what you do not need.</div><div class="row"><button class="b g" onclick="fm('/root')">Open file manager</button></div></div>
  <div class="card"><b>Free space</b><div class="sm" id="workinfo">Working files of earlier ports take space in the private storage of this app.</div><div class="row"><button class="b g" onclick="workInfo()">Check</button><button class="b" onclick="cleanWork()">Delete working files</button></div></div>
  <div class="card" id="fin"><b>Finish</b><div class="sm">Install the APK, then copy the game data.</div>
