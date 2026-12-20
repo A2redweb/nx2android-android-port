@@ -124,21 +124,24 @@ def need_dotnet(log=print):
 
 def need_porter(log=print):
     try:
-        # Check again after acquiring the lock: a background startup sync may have
-        # completed while this request was waiting.
+        # Always validate the patch set, even when the directory exists. A folder
+        # left by an interrupted update is not necessarily a usable porter.
         with PORTER_LOCK:
-            if not porter_sync.complete():
-                log('checking porter sources...')
-                ok, msg = porter_sync.sync(log=log)
-                log(msg)
-                if not ok: log('porter sync failed: ' + msg)
-            else:
-                log('porter sources are ready')
-    except Exception as e: log('porter sync failed: ' + str(e))
+            log('checking porter sources...')
+            ok, msg = porter_sync.sync(log=log)
+            log(msg)
+            if not ok or not porter_sync.complete() or not (REPO / 'porter' / 'cli.py').is_file():
+                log('porter is unavailable. Build startup has been stopped; no process will be launched.')
+                return False
+            return True
+    except Exception as e:
+        log('porter sync failed: ' + str(e))
+        return False
 
 
 def porter(*args, timeout=120):
-    need_porter()
+    if not need_porter():
+        raise RuntimeError('porter sources are unavailable; sync failed, so the command was not started')
     r = subprocess.run([sys.executable, '-m', 'porter', *args], cwd=REPO, env=job_env(), capture_output=True, text=True, timeout=timeout)
     return r.stdout, r.stderr, r.returncode
 
@@ -174,10 +177,12 @@ def start_job(argv, kind=''):
     def run():
         try:
             if kind in ('port', 'tools', 'install'):
-                job_log('Preparing porter sources...'); need_porter(job_log)
+                job_log('Preparing porter sources...')
+                if not need_porter(job_log): raise RuntimeError('porter installation or patch validation failed. See the porter sync messages above. The build was not started.')
             tool_env = {}
             if kind in ('port', 'tools'):
                 job_log('Preparing ready-made .NET tools...'); tool_env = need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
+            if not REPO.is_dir() or not (REPO / 'porter' / 'cli.py').is_file(): raise RuntimeError(f'porter directory is missing or incomplete: {REPO}. The build was not started.')
             job_log('Starting the porter process...')
             p = subprocess.Popen(argv, cwd=REPO, env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
         except Exception as e:
