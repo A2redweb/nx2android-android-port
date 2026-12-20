@@ -142,7 +142,24 @@ async function doctor(){const d=await api('/api/doctor');if(d.error){$('checks')
 async function loadCfg(){const c=await api('/api/config');$('keys').value=c.keys||'';$('outcfg').value=c.out||''}
 async function saveCfg(){const a=await api('/api/config',{key:'keys',value:$('keys').value});const b=await api('/api/config',{key:'out',value:$('outcfg').value});$('cfgmsg').textContent=(a.ok&&b.ok)?'saved':(a.msg||b.msg);doctor()}
 async function tools(){await api('/api/tools',{});tab('log');poll(true)}
-async function inspect(){$('insp').textContent='reading…';const r=await api('/api/inspect',{folder:$('folder').value});$('insp').textContent=JSON.stringify(r,null,1).slice(0,1500)}
+function renderInspection(r){
+ if(r.error){$('insp').textContent='Could not inspect this folder: '+r.error;$('buildReadyHint').textContent='Fix the folder selection, then inspect again.';return}
+ const android=r.android||{},updates=(r.updates||[]).map(x=>(x.version||'Update')+' · '+x.file),dlc=(r.dlc||[]).map(x=>x.title_id+' · '+x.file);
+ const status=r.supported?(android.status||'Android profile available'):'Experimental only';
+ const rows=[(r.name||'Unknown game')+' · '+status,'Title ID: '+(r.title_id||'—'),'Base game: '+(r.base||'—'),'Updates: '+(updates.length?updates.join(' | '):'None detected'),'DLC: '+(dlc.length?dlc.join(' | '):'None detected'),'Profile: '+(r.profile||'No profile'),'Pack version: '+(r.pack||'—'),'Available versions: '+((r.versions||[]).join(', ')||'—')];
+ if(android.tested)rows.push('Tested on: '+android.tested);
+ if(r.derived)rows.push('Version warning: this game version is not an exact match for the profile. The porter will derive a profile and some fixes may be missing.');
+ if(r.reason)rows.push('Compatibility note: '+r.reason);
+ if(r.compressed&&r.compressed.length)rows.push('Compressed files: '+r.compressed.join(', ')+' (these need extra temporary storage while extracting).');
+ rows.push('GPU note: BC-compressed textures require compatible GPU support. Adreno and Xclipse generally support BC textures; Mali and PowerVR devices may fail on affected games.');
+ $('insp').textContent=rows.join('\\n');
+ $('buildReadyHint').textContent=r.supported?(r.derived?'Profile found, but the selected game version differs from the tested version. Review the compatibility note before building.':'Game profile found. Review the version and device compatibility notes, then start the port.'):(r.experimental?'No Android profile is available. Enable Experimental under Advanced build options to attempt a profile survey.':'No compatible profile found.');
+}
+async function inspect(){
+ $('insp').textContent='Inspecting game files…';$('buildReadyHint').textContent='Checking the selected game and profile…';
+ try{const r=await api('/api/inspect',{folder:$('folder').value});renderInspection(r);return r}
+ catch(e){$('insp').textContent='Inspection failed: '+e.message;$('buildReadyHint').textContent='Could not inspect the selected folder.';return {error:e.message}}
+}
 function drvKey(){return 'drv:'+($('folder').value||'').trim()}
 function drvLoad(){try{$('vkdriver').value=localStorage.getItem(drvKey())||''}catch(e){}}
 function drvSave(){try{const v=$('vkdriver').value.trim();if(v)localStorage.setItem(drvKey(),v);else localStorage.removeItem(drvKey())}catch(e){}}
@@ -214,7 +231,9 @@ async function port(){
  if(nx2aJobRunning)return;drvSave();let folder=$('folder').value.trim();if(!folder)return alert('Choose your game folder first.');
  let btn=$('startPort');btn.disabled=true;btn.textContent='Checking game files…';
  try{
-  let check=await api('/api/inspect',{folder});if(check.error)throw new Error(check.error);
+  let check=await api('/api/inspect',{folder});if(check.error)throw new Error(check.error);renderInspection(check);
+  if(check.experimental&&!$('experimental').checked)throw new Error('This game has no Android profile yet. Open Advanced build options and enable Experimental to attempt it.');
+  if(check.derived&&!await ask('The selected game version does not exactly match the profile version. The port may be missing version-specific fixes. Continue anyway?','Continue port'))return;
   let o={folder:folder,app_name:$('app_name').value,package:$('package').value,jobs:$('jobs').value,vulkan_driver:$('vkdriver').value,keep_work:$('keep_work').checked};
   ['touch','fps60','experimental','install','replace_signer'].forEach(k=>o[k]=$(k).checked);
   let r=await api('/api/port',o);if(r.error)throw new Error(r.error);if(!r.started)throw new Error('Another task is already running.');
@@ -250,7 +269,7 @@ async function doctor(){
  $('homeReady').textContent=ready+'/'+checks.length;$('homeHealth').textContent=missing.length?missing.length+' required check(s) need attention. See the checklist below for fixes.':'Your required environment checks are passing.';
  }catch(e){$('homeHealth').textContent='Setup check unavailable: '+e.message}
 }
-async function workInfo(){let r=await api('/api/work'),size=(r.bytes/1e9).toFixed(1)+' GB';$('workinfo').textContent=size+' of working files from '+r.dirs.length+' port(s)'+(r.dirs.length?': '+r.dirs.join(', '):'');$('homeStorage').textContent=size}
+async function workInfo(){let r=await api('/api/work'),size=(r.bytes/1e9).toFixed(1)+' GB',kept=((r.outputs_bytes||0)/1e9).toFixed(1)+' GB';$('workinfo').textContent=size+' of temporary work files from '+r.dirs.length+' port(s). Completed APKs and data packs: '+kept+' GB, excluded from cleanup.';$('homeStorage').textContent=size}
 const nx2aDraft=['folder','app_name','package','jobs','vkdriver','touch','fps60','experimental','install','replace_signer','keep_work'];
 function nx2aSaveDraft(){try{let v={};nx2aDraft.forEach(k=>{let e=$(k);if(e)v[k]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('nx2a-port-draft',JSON.stringify(v))}catch(e){}}
 function nx2aRestoreDraft(){try{let v=JSON.parse(localStorage.getItem('nx2a-port-draft')||'{}');nx2aDraft.forEach(k=>{let e=$(k);if(e&&v[k]!==undefined){if(e.type==='checkbox')e.checked=!!v[k];else e.value=v[k]}});drvLoad()}catch(e){}}
