@@ -83,6 +83,7 @@ patch('nx_extract cache', 'porter/pipeline.py', 'NX2A_NXCACHE', [
     receipt = work / 'tools/nx_extract.key'
     if exe.is_file() and product_cache.reused(receipt, key, out) is not None:
         return exe
+    out.parent.mkdir(parents=True, exist_ok=True)
     result = nsp.build_nx_extract(NXNATIVE, work, logs, env)
     product_cache.stamp(receipt, key, out, note='nx_extract')
     return result
