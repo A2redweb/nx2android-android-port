@@ -1,1 +1,5 @@
-{"repo": "A2redweb/nx2android-android-port", "branch": "main", "path": "app/src/main/assets/nx2a/payload"}
+{
+ "repo": "mrcaddlr/nx2android-mobile",
+ "branch": "main",
+ "path": "app/src/main/assets/nx2a/payload"
+}
