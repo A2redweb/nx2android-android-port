@@ -408,4 +408,58 @@ optional_patch('data pack file progress', 'porter/datapack.py', 'NX2A_PACK_PROGR
 """),
 ])
 
+
+# The pinned porter has an older, smaller data-pack layout. Keep the same telemetry
+# without changing its one-argument progress callback or its data-pack contents.
+optional_patch('data pack file progress (pinned)', 'porter/datapack.py', 'NX2A_PACK_PROGRESS', [
+("""def link_tree(src, dst):   # (files, bytes)
+""", """def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
+"""),
+("""            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+""", """            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+            if on_file: on_file()
+"""),
+("""    n = b = 0
+    for what, src, sub in (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc')):
+        if not src: continue
+        if progress: progress(what)
+        dn, db = link_tree(src, tmp / sub); n += dn; b += db
+    link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size
+    for name, src in (files or {}).items(): shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+""", """    n = b = 0
+    parts = (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'))
+    sets = {**profile.settings, **(settings or {})}
+    total = sum(1 for _, src, _ in parts if src for p in src.rglob('*') if p.is_file())
+    total += 1 + len(files or {}) + 1 + int(bool(sets)) + 1
+    done = 0
+    def _nx2a_tick(what):
+        nonlocal done
+        done += 1
+        if progress: progress(what)
+        from porter.upstream import PROG
+        PROG.set(done=done, total=total, unit='files')
+    for what, src, sub in parts:
+        if not src: continue
+        if progress: progress(what)
+        dn, db = link_tree(src, tmp / sub, lambda: _nx2a_tick(what)); n += dn; b += db
+    link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size
+    _nx2a_tick('Vulkan shaders')
+    for name, src in (files or {}).items():
+        shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+        _nx2a_tick('extra files')
+"""),
+("""    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    if sets := {**profile.settings, **(settings or {})}: (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+""", """    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    _nx2a_tick('environment settings')
+    if sets:
+        (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+        _nx2a_tick('settings')
+"""),
+("""    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+""", """    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+    _nx2a_tick('data-pack manifest')
+"""),
+])
+
 sys.exit(1 if failed else 0)
