@@ -353,6 +353,9 @@ optional_patch('shader scan progress events', 'nxnative/scripts/build_ipa_from_n
 # 5m. report real file-count progress while the data pack is assembled. The old callback only changed the step label,
 # so the final data-pack stage had no measurable fraction and the UI could only spin.
 optional_patch('data pack file progress', 'porter/datapack.py', 'NX2A_PACK_PROGRESS', [
+("""from porter.upstream import settings_registry
+""", """from porter.upstream import settings_registry, PROG
+"""),
 ("""def link_tree(src, dst):   # (files, bytes)
 """, """def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
 """),
@@ -373,12 +376,13 @@ optional_patch('data pack file progress', 'porter/datapack.py', 'NX2A_PACK_PROGR
     def _nx2a_tick(what):
         nonlocal done
         done += 1
-        if progress: progress(what, done, total)
+        if progress: progress(what)
+        PROG.set(done=done, total=total, unit='files')
     for what, src, sub in parts:
 """),
 ("""        if progress: progress(what)
         dn, db = link_tree(src, tmp / sub); n += dn; b += db
-""", """        if progress: progress(what, done, total)
+""", """        if progress: progress(what)
         dn, db = link_tree(src, tmp / sub, lambda: _nx2a_tick(what)); n += dn; b += db
 """),
 ("""    if shaders: link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size   # none for an OpenGL ES game
@@ -402,10 +406,6 @@ optional_patch('data pack file progress', 'porter/datapack.py', 'NX2A_PACK_PROGR
 """, """    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
     _nx2a_tick('data-pack manifest')
 """),
-])
-optional_patch('data pack progress events', 'porter/pipeline.py', 'NX2A_PACK_PROGRESS', [
-("""progress=lambda what: PROG.set(step=f'linking {what}'))""",
- """progress=lambda what, done, total: PROG.set(step=f'linking {what}', done=done, total=total, unit='files'))"""),
 ])
 
 sys.exit(1 if failed else 0)
