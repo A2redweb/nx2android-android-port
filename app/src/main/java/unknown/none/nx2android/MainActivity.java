@@ -57,6 +57,8 @@ public class MainActivity extends Activity {
     private String pendingDataPackage = "";
     private boolean shizukuPermissionPending = false;
     private boolean dataCopyRunning = false;
+    private final Shizuku.OnBinderReceivedListener shizukuBinderListener =
+            () -> h.post(this::resumePendingDataCopy);
     private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
             (requestCode, grantResult) -> {
                 if (requestCode != SHIZUKU_PERMISSION_REQUEST) return;
@@ -174,6 +176,7 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
+        Shizuku.addBinderReceivedListener(shizukuBinderListener);
         SharedPreferences transferPrefs = getSharedPreferences("nx2a", MODE_PRIVATE);
         pendingDataPath = transferPrefs.getString("pending_data_path", "");
         pendingDataPackage = transferPrefs.getString("pending_data_package", "");
@@ -241,6 +244,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener);
+        Shizuku.removeBinderReceivedListener(shizukuBinderListener);
         super.onDestroy();
     }
 
