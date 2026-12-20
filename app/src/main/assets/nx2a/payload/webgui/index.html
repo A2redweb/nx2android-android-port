@@ -61,6 +61,116 @@ a{color:#ff9aaa;text-underline-offset:3px}
 }
 .mini-stat{flex:1;min-width:0;padding:11px 10px;border:1px solid #383d4b;border-radius:13px;background:#151821}.mini-stat strong{display:block;font-size:18px;line-height:1.2;color:#fff;font-variant-numeric:tabular-nums}.mini-stat span{display:block;margin-top:4px;color:#a5a9b8;font-size:11px}#overview{background:linear-gradient(145deg,#202631,#191b23)}#buildCard{border-color:#66404c}#buildHeadline{font-size:16px}#buildPercent{font-variant-numeric:tabular-nums;color:#ffadba}#buildBar{height:9px;margin:14px 0 9px}#buildBar.running.indeterminate i{width:32%;animation:buildSweep 1.2s ease-in-out infinite alternate}@keyframes buildSweep{from{transform:translateX(0)}to{transform:translateX(210%)}}#buildResult{white-space:pre-wrap;overflow-wrap:anywhere}#out{min-height:100px}#insp{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:390px){.mini-stat{padding:9px 7px}.mini-stat strong{font-size:16px}.mini-stat span{font-size:10px}}
 .device-status{padding:12px 14px;margin-bottom:13px;border:1px solid #3a3e4c;border-radius:12px;background:#151821;color:#c5c8d4;font-size:13px;font-weight:650}.device-status.connected{border-color:#326e5b;color:#8de0b9;background:#162820}.device-status.waiting{border-color:#79603a;color:#e6c58b;background:#292317}
+
+/* Switch-inspired handheld interface: graphite shell, Joy-Con rails, clean game UI */
+:root{
+ --bg:#0d1118;--surface:#171d27;--surface2:#202a38;--line:#354252;
+ --text:#f4f7fb;--muted:#9ba9b9;--accent:#ff5b62;--accent2:#ff777c;
+ --good:#62d7a4;--bad:#ff777c;--radius:17px;
+}
+body{
+ background:
+  radial-gradient(ellipse at 12% 0%,#173e55 0,transparent 34%),
+  radial-gradient(ellipse at 88% 0%,#51232b 0,transparent 32%),
+  linear-gradient(180deg,#101722 0%,#0c1017 48%,#0b0f15 100%);
+}
+header{
+ position:sticky;isolation:isolate;
+ background:linear-gradient(100deg,#151e2aef,#111720f2);
+ border-bottom:1px solid #3a4656;
+ box-shadow:0 8px 24px #0005;
+}
+header:before,header:after{
+ content:"";position:absolute;top:0;bottom:0;width:5px;z-index:-1;
+}
+header:before{left:0;background:linear-gradient(180deg,#21c6ed,#168ebd)}
+header:after{right:0;background:linear-gradient(180deg,#ff5b62,#d83d50)}
+header b.t{letter-spacing:-.7px;font-size:19px}
+header b.t i{color:#ff626a}
+header span{letter-spacing:.08em;text-transform:uppercase;font-size:10px;font-weight:800}
+header button{background:#202b39;border-color:#465466;border-radius:9px}
+nav{
+ background:#111923ed;border-bottom:1px solid #354252;
+ box-shadow:0 5px 18px #0003;
+}
+nav button{border-radius:9px;letter-spacing:.01em}
+nav button.on{
+ color:#fff;
+ background:linear-gradient(100deg,#173d52 0%,#292b3b 52%,#4b222c 100%);
+ border-color:#617487;
+ box-shadow:inset 0 1px #ffffff18,0 3px 12px #0003;
+}
+main{max-width:940px}
+.intro h1{letter-spacing:-1.1px}
+.intro p{color:#aab8c8}
+.card{
+ background:linear-gradient(145deg,#1b2532 0%,#151c26 100%);
+ border-color:#344252;
+ box-shadow:0 12px 30px #0003,inset 0 1px #ffffff08;
+}
+.card>b,.card>strong{color:#f6f8fc}
+.card label{color:#c5d0dc}
+input[type=text],input[type=number]{
+ background:#0e151e;border-color:#3b4a5c;color:#f5f8fc;
+}
+input[type=text]:focus,input[type=number]:focus{
+ border-color:#36b8dc;box-shadow:0 0 0 3px #36b8dc20;outline:0;
+}
+button.b{
+ border-radius:10px;font-weight:800;letter-spacing:.015em;
+ background:linear-gradient(135deg,#ff626b,#e84658);
+ color:#fff;box-shadow:0 4px 13px #e8465830;
+}
+button.b:not(.g):hover{background:linear-gradient(135deg,#ff7a80,#f05a69)}
+button.g{
+ background:linear-gradient(180deg,#273547,#1d2937);
+ border:1px solid #45576b;color:#e8f0f8;box-shadow:none;
+}
+button.g:hover{background:#304258}
+.chk{border-bottom-color:#2d3948}
+.dot.ok{background:#55d5a2;box-shadow:0 0 0 3px #55d5a21b}
+.dot.no{background:#ff6872;box-shadow:0 0 0 3px #ff68721b}
+.bar{background:#0b121a;border:1px solid #354252}
+.bar i{background:linear-gradient(90deg,#28bfe4 0%,#4b9de8 48%,#ff626b 100%)}
+pre{
+ background:#0a1119;border-color:#344252;color:#d9e6f2;
+}
+#overview{
+ background:linear-gradient(125deg,#193346 0%,#202735 52%,#3b202b 100%);
+ border-color:#496174;
+}
+.mini-stat{
+ background:#111b26;border-color:#435164;
+}
+.mini-stat strong{color:#f6f9fc}
+#buildCard{border-color:#6a4a59}
+#buildHeadline{letter-spacing:-.25px}
+#buildPercent{color:#75d8f0}
+#buildBar.running.indeterminate i{
+ background:linear-gradient(90deg,#20bfe5,#6aa9ed,#ff626b);
+}
+.device-status{background:#101a25;border-color:#3b4d60}
+.device-status.connected{background:#142a26;border-color:#397d67;color:#91e5bd}
+.device-status.waiting{background:#2a2418;border-color:#81683c;color:#f0d18e}
+a{color:#75d8f0}
+#dlg .card,#modal .card,#fmodal .card{
+ background:linear-gradient(145deg,#202b39,#151d28);
+ border-color:#4b5a6b;
+}
+#setup .card:first-of-type{
+ border-color:#42677b;
+ background:linear-gradient(135deg,#193446,#1a202b);
+}
+#log .card{border-color:#4a5365}
+details[open] summary{color:#75d8f0}
+@media(max-width:480px){
+ header b.t{font-size:17px}
+ header span{font-size:9px}
+ nav{gap:4px}
+ nav button{min-width:62px;padding:9px 7px}
+ .card{border-radius:15px}
+}
+
 </style></head><body>
 <header><b class="t"><i>nx2</i>android</b><span id="ver"></span><button onclick="checkUpdate()">Update</button><button id="quit" onclick="quit()" style="display:none">Quit</button></header>
 <div id="ban">An update is ready. <button onclick="restart()">Restart to apply</button></div>
