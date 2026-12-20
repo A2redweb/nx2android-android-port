@@ -244,7 +244,14 @@ async function pick(id,dir,path){places(id,dir);if(window.NX2A&&NX2A.pick){$('mn
  $('mlist').querySelector('[data-up]').onclick=e=>pick(id,dir,e.target.dataset.up);
  $('mlist').querySelectorAll('[data-p]').forEach(e=>e.onclick=()=>{if(e.dataset.d=='true')pick(id,dir,e.dataset.p);else if(!dir){$(id).value=e.dataset.p;modal.style.display='none'}});
  $('msel').style.display=dir?'':'none';$('msel').onclick=()=>{$(id).value=r.path;modal.style.display='none';if(id=='folder')drvLoad()};modal.style.display='block'}
-doctor();loadCfg();status();setInterval(status,60000);
+async function loadHomeOutputs(){
+ try{
+  const r=await api('/api/outputs'),items=r.items||[];
+  $('homeOutputs').textContent=items.length?'Latest completed APKs in '+(r.folder||'your output folder')+':':'No completed APKs found yet.';
+  $('homeOutputList').innerHTML=items.slice(0,5).map(x=>'<div class="ck"><span class="dot ok"></span><div><b>'+escHtml(x.name)+'</b><div class="sm">'+escHtml(x.apk)+' · '+(x.apk_bytes/1e6).toFixed(1)+' MB</div></div></div>').join('');
+ }catch(e){$('homeOutputs').textContent='Could not load recent outputs: '+e.message}
+}
+doctor();loadCfg();status();setInterval(status,60000);loadHomeOutputs();
 $('folder').addEventListener('change',drvLoad);$('folder').addEventListener('input',drvLoad);
 
 let nx2aJobRunning=false,nx2aJobStarted=0,nx2aLastFrac=null;
