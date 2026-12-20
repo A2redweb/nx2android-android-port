@@ -214,14 +214,75 @@ def dir_size(d):
     return n
 
 
+def _clean_path(raw):
+    """Normalize a porter result path. Relative output paths are relative to the porter process cwd (REPO)."""
+    p = Path(str(raw)).expanduser()
+    if not p.is_absolute(): p = REPO / p
+    return Path(os.path.abspath(str(p)))
+
+
+def _within(parent, child):
+    try:
+        child.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def _remove_work_entry(p):
+    """Remove one work entry without following a symlink."""
+    if p.is_symlink() or p.is_file():
+        size = p.lstat().st_size
+        p.unlink()
+        return size
+    size = dir_size(p)
+    err = rm_tree(p)
+    if err: raise OSError(err)
+    return size
+
+
 def clean_work(keep_paths=()):
-    """Delete the porter's working folders (extracted game, shader work, the copy the APK is built from). The finished APK and data are in the output folder; these only
-    take space, and only this app can delete them (they sit in its private storage). Returns the bytes freed."""
-    import shutil
+    """Remove temporary contents of porter *_build folders while preserving completed APKs and data packs.
+
+    A final APK or -data folder can be configured inside the work folder itself. Removing the
+    entire *_build directory in that case either destroys the finished output or forces us to
+    keep every temporary file. Prune around the exact output paths instead.
+    """
+    protected = set()
+    for raw in keep_paths:
+        if not raw: continue
+        p = _clean_path(raw)
+        if p.exists() or p.is_symlink(): protected.add(p)
+
+    # Manual cleanup has no current job result to pass in. Discover completed outputs too,
+    # so the same safety guarantee applies to the "Delete working files" button.
+    for d in build_dirs():
+        try:
+            protected.update(_clean_path(p) for p in d.rglob('*.apk'))
+            protected.update(_clean_path(p.parent) for p in d.rglob('nx2a-data.json')
+                             if p.parent.name.endswith('-data'))
+        except OSError:
+            pass
+
     freed = 0
     for d in build_dirs():
-        if any(str(k).startswith(str(d) + os.sep) for k in keep_paths if k): continue   # the output sits inside it: leave it alone
-        freed += dir_size(d); rm_tree(d)
+        root = _clean_path(d)
+        keep_inside = [p for p in protected if _within(root, p)]
+        if not keep_inside:
+            freed += _remove_work_entry(d)
+            continue
+
+        def prune(folder):
+            nonlocal freed
+            for child in list(folder.iterdir()):
+                cp = _clean_path(child)
+                descendants = [p for p in keep_inside if _within(cp, p)]
+                if not descendants:
+                    freed += _remove_work_entry(child)
+                elif child.is_dir() and not child.is_symlink() and cp not in descendants:
+                    prune(child)
+
+        prune(d)
     return freed
 
 
