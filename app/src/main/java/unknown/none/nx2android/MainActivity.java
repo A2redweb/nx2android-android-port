@@ -39,7 +39,10 @@ import androidx.core.content.FileProvider;
 
 import rikka.shizuku.Shizuku;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStreamReader;
 
 public class MainActivity extends Activity {
     private WebView web;
