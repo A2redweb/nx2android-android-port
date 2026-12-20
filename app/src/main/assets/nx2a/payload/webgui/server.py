@@ -437,6 +437,29 @@ def last_build_log():
     return {'file': best[1], 'tail': '\n'.join(l[:300] for l in lines)}
 
 
+def recent_outputs():
+    """List finished APKs and their matching data packs from the configured output folder."""
+    out = Path(cfg().get('out') or DEFAULT_OUT).expanduser()
+    if not out.is_absolute(): out = REPO / out
+    out = out.resolve()
+    items = []
+    try:
+        for apk in out.glob('*.apk'):
+            if not apk.is_file(): continue
+            data = out / (apk.stem + '-data')
+            marker = data / 'nx2a-data.json'
+            has_data = data.is_dir() and marker.is_file()
+            try: stamp = max(apk.stat().st_mtime, data.stat().st_mtime if has_data else 0)
+            except OSError: stamp = apk.stat().st_mtime
+            items.append({'name': apk.stem, 'apk': str(apk), 'data': str(data) if has_data else '',
+                          'apk_bytes': apk.stat().st_size, 'data_bytes': dir_size(data) if has_data else 0,
+                          'modified': int(stamp)})
+    except OSError:
+        pass
+    items.sort(key=lambda x: x['modified'], reverse=True)
+    return {'folder': str(out), 'items': items[:20]}
+
+
 def ver(d):
     try: return int(json.loads((d / 'payload.json').read_text())['version'])
     except Exception: return -1
@@ -483,6 +506,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/config': return self.j(cfg())
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
+        if u.path == '/api/outputs': return self.j(recent_outputs())
         if u.path == '/api/summary': return self.j({'running': not JOB['done'], 'kind': JOB['kind'], 'stage': JOB['stage'], 'frac': JOB['frac'], 'code': JOB['code'], 'seq': JOB['seq']})
         if u.path == '/api/job':
             since = int(q.get('since', ['0'])[0])
