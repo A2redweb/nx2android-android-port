@@ -278,10 +278,16 @@ def start_job(argv, kind='', options=None):
                     JOB['lines'].append('HINT: this game\'s shaders need a device connected over adb. Device tab: pair (Settings > Developer options > Wireless debugging > Pair with code), connect, List devices; then port again.')
             except Exception: pass
         if JOB['kind'] == 'port' and JOB['code'] == 0:
-            # Never run destructive cleanup automatically after a successful port.
-            # The output folder can overlap a game's build directory on Android,
-            # and preserving the finished APK is more important than reclaiming space.
-            JOB['lines'].append('Port completed. Build files and APK were left untouched.')
+            # clean_work protects every discovered APK and completed data pack,
+            # including outputs configured inside the build directory.
+            if JOB.get('keep'):
+                JOB['lines'].append('Port completed. Working files were kept as requested; APK and data outputs are preserved.')
+            else:
+                try:
+                    freed = clean_work()
+                    JOB['lines'].append(f'Port completed. Temporary build files cleaned ({freed / (1024 * 1024):.1f} MiB freed). Finished APK and data outputs were preserved.')
+                except Exception as e:
+                    JOB['lines'].append(f'Port completed. Automatic cleanup was skipped: {e}. Finished outputs were left untouched.')
         JOB['done'] = True
     threading.Thread(target=run, daemon=True).start()
     return True
