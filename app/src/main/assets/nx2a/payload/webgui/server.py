@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """nx2android phone GUI: a local web app (stdlib only) that drives `python -m porter`. Only the app itself can use it: a random token, a Host check and a same-site cookie guard every request."""
-import contextlib, glob, hmac, http.cookies, io, json, os, re, signal, subprocess, sys, threading, time
+import contextlib, glob, hmac, http.cookies, io, json, os, re, select, signal, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -165,15 +165,49 @@ def start_job(argv, kind=''):
         pump(p)
 
     def pump(p):
-        for ln in p.stdout:
-            ln = ln.rstrip('\n'); JOB['lines'].append(ln)
+        # Do not wait forever for EOF on stdout. Some porter child processes can
+        # inherit the pipe after the main porter has already exited successfully.
+        # In that case the APK is complete, but a normal "for line in stdout"
+        # loop never ends and the UI remains stuck at 99%.
+        pending = ''
+        fd = p.stdout.fileno()
+
+        def record(ln):
+            ln = ln.rstrip('\r')
+            JOB['lines'].append(ln)
             try:
                 if ln.startswith('{'):
                     ev = json.loads(ln)
-                    if ev.get('ev') == 'stage': JOB['stage'] = f"{ev.get('k')}/{ev.get('n')} {ev.get('name')}"; JOB['frac'] = None
-                    elif ev.get('ev') == 'progress' and ev.get('frac') is not None: JOB['frac'] = ev['frac']
-                elif ln.strip(): JOB['stage'] = ln.strip()[:70]
-            except ValueError: pass
+                    if ev.get('ev') == 'stage':
+                        JOB['stage'] = f"{ev.get('k')}/{ev.get('n')} {ev.get('name')}"
+                        JOB['frac'] = None
+                    elif ev.get('ev') == 'progress' and ev.get('frac') is not None:
+                        JOB['frac'] = ev['frac']
+                elif ln.strip():
+                    JOB['stage'] = ln.strip()[:70]
+            except ValueError:
+                pass
+
+        while True:
+            readable, _, _ = select.select([fd], [], [], 0.25)
+            if readable:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    break
+                pending += chunk.decode('utf-8', errors='replace')
+                while '\\n' in pending:
+                    ln, pending = pending.split('\\n', 1)
+                    record(ln)
+            elif p.poll() is not None:
+                # The main process is gone and no more output is immediately
+                # available. Do not let an inherited child pipe hold completion.
+                break
+        if pending:
+            record(pending)
+        try:
+            p.stdout.close()
+        except Exception:
+            pass
         JOB['code'] = p.wait()
         if JOB['kind'] == 'tools' and JOB['code'] == 0:     # check right away that .NET starts on this phone
             try:
