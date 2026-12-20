@@ -176,7 +176,7 @@ async function fm(path){fmCur=path||fmCur;const r=await api('/api/ls?path='+enco
  $('fplaces').innerHTML=pl.map(a=>`<button class="b g" style="flex:none;margin:0 6px 6px 0" data-q="${escHtml(a[1])}">${escHtml(a[0])}</button>`).join('');
  $('fplaces').querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>fm(b.dataset.q));
  fmCur=r.path;$('fpath').textContent=r.path+(r.error?' — '+r.error:'');$('fmsg').textContent='';
- $('flist').innerHTML=`<div class="li" data-up="${escHtml(r.parent)}">⬆ ..</div>`+r.items.map(i=>`<div class="li"><input type="checkbox" data-c="${r.path.replace(/\/$/,'')}/${i.n}"><span class="nm" data-p="${r.path.replace(/\/$/,'')}/${i.n}" data-d="${i.d}">${i.d?'📁':(i.l?'🔗':'📄')} ${escHtml(i.n)}</span><span class="sz">${hsz(i.s)}</span></div>`).join('');
+ $('flist').innerHTML=`<div class="li" data-up="${escHtml(r.parent)}">⬆ ..</div>`+r.items.map(i=>`<div class="li"><input type="checkbox" data-c="${escHtml(r.path.replace(/\/$/,'')+'/'+i.n)}"><span class="nm" data-p="${escHtml(r.path.replace(/\/$/,'')+'/'+i.n)}" data-d="${i.d}">${i.d?'📁':(i.l?'🔗':'📄')} ${escHtml(i.n)}</span><span class="sz">${hsz(i.s)}</span></div>`).join('');
  $('flist').querySelector('[data-up]').onclick=e=>fm(e.target.dataset.up);
  $('flist').querySelectorAll('[data-p]').forEach(e=>e.onclick=()=>{if(e.dataset.d=='true')fm(e.dataset.p)});fmodal.style.display='block'}
 function fmAll(){const c=[...$('flist').querySelectorAll('[data-c]')];const on=c.some(x=>!x.checked);c.forEach(x=>x.checked=on)}
@@ -204,14 +204,30 @@ async function tick(){const r=await api('/api/job?since='+since);since=r.next;
    else if(ev.ev=='result'){$('apkpath').value=ev.apk||'';$('datapath').value=ev.data||'';$('out').textContent+='Done: '+ev.apk+'\n'+ev.data+'\nPackage: '+ev.package+'\n'}
   }else $('out').textContent+=ln+'\n'}
  $('out').scrollTop=1e9;if(r.done){clearInterval(timer);$('stage').textContent=(r.code===0?'finished':'stopped (exit '+r.code+')');if(r.code!==0)details()}}
-async function details(){try{const d=await api('/api/lastlog');if(d.file){const t='--- '+d.file+' (last lines)\n'+d.tail+'\n';raw.push(t);$('out').textContent+='\n'+t;$('out').scrollTop=1e9}}catch(e){}}
+async function details(){
+ try{
+  const d=await api('/api/lastlog');
+  if(d.file){
+   const tail=d.tail||'',low=tail.toLowerCase(),hints=[];
+   if(low.includes('no prod.keys')||low.includes('prod.keys'))hints.push('Check the prod.keys path in Home → Save your settings.');
+   if(low.includes('no game files')||low.includes('not a folder'))hints.push('Choose the folder that directly contains the game NSP/XCI/NSZ/XCZ files.');
+   if(low.includes('no space left')||low.includes('enospc'))hints.push('Free internal storage and try again. Compressed game files need extra temporary space.');
+   if(low.includes('out of memory')||low.includes('killed'))hints.push('Try fewer build jobs in Advanced build options and close other apps.');
+   if(low.includes('no adb device')||low.includes('adb:')||low.includes('device offline'))hints.push('Open Device, reconnect wireless debugging, and retry only if the build requires device-side shader capture or installation.');
+   if(low.includes('vulkan')||low.includes('bc texture'))hints.push('Check GPU compatibility and try a device-appropriate Vulkan driver only if you know it is compatible.');
+   if(low.includes('dotnet')||low.includes('runtimeconfig'))hints.push('Run Install / check the ready-made tools from Home, then retry.');
+   const t='--- '+d.file+' (last lines)\\n'+tail+'\\n'+(hints.length?'\\nSuggested checks:\\n• '+hints.join('\\n• ')+'\\n':'');
+   raw.push(t);$('out').textContent+='\\n'+t;$('out').scrollTop=1e9;
+  }
+ }catch(e){}
+}
 function copyLog(){const t=raw.join('\n');(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).catch(()=>{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()});$('stage').textContent+=' · log copied'}
 async function places(id,dir){const r=await api('/api/ls?path=/storage');const v=(r.items||[]).filter(i=>i.d&&i.n!='emulated'&&i.n!='self').map(i=>['SD card '+i.n,'/storage/'+i.n]);
  const all=[['Internal storage','/sdcard'],...v];$('mplaces').innerHTML=all.map(a=>`<button class="b g" style="flex:none;margin:0 6px 6px 0" data-q="${escHtml(a[1])}">${escHtml(a[0])}</button>`).join('');
  $('mplaces').querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>pick(id,dir,b.dataset.q))}
 function nx2aPicked(id,p){$(id).value=p;modal.style.display='none';if(id=='folder')drvLoad()}
 async function pick(id,dir,path){places(id,dir);if(window.NX2A&&NX2A.pick){$('mnative').style.display='flex';$('mnb').onclick=()=>{modal.style.display='none';NX2A.pick(id,!!dir)}}else $('mnative').style.display='none';path=path||($(id).value&&dir?$(id).value:'/sdcard');const r=await api('/api/ls?path='+encodeURIComponent(path));
- $('mpath').textContent=r.path+(r.error?' — '+r.error:'');$('mlist').innerHTML=`<div class="li" data-up="${escHtml(r.parent)}">⬆ ..</div>`+r.items.map(i=>`<div class="li" data-p="${r.path.replace(/\/$/,'')}/${i.n}" data-d="${i.d}">${i.d?'📁':'📄'} ${escHtml(i.n)}</div>`).join('');
+ $('mpath').textContent=r.path+(r.error?' — '+r.error:'');$('mlist').innerHTML=`<div class="li" data-up="${escHtml(r.parent)}">⬆ ..</div>`+r.items.map(i=>`<div class="li" data-p="${escHtml(r.path.replace(/\/$/,'')+'/'+i.n)}" data-d="${i.d}">${i.d?'📁':'📄'} ${escHtml(i.n)}</div>`).join('');
  $('mlist').querySelector('[data-up]').onclick=e=>pick(id,dir,e.target.dataset.up);
  $('mlist').querySelectorAll('[data-p]').forEach(e=>e.onclick=()=>{if(e.dataset.d=='true')pick(id,dir,e.dataset.p);else if(!dir){$(id).value=e.dataset.p;modal.style.display='none'}});
  $('msel').style.display=dir?'':'none';$('msel').onclick=()=>{$(id).value=r.path;modal.style.display='none';if(id=='folder')drvLoad()};modal.style.display='block'}
