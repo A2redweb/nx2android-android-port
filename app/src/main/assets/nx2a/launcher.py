@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Stable boot script (changes rarely). Runs the newest valid payload, keeps it updated from GitHub, rolls back a bad update, and keeps the pinned porter patched."""
-import hashlib, io, json, os, shutil, subprocess, sys, tarfile, threading, time, urllib.request
+import hashlib, json, os, shutil, subprocess, sys, threading, time, urllib.request
 from pathlib import Path
 
 D = Path(os.environ.get('NX2A_DIR', '/nx2a'))
 OTA = Path(os.environ.get('NX2A_OTA', '/root/ota'))
-REPO = Path(os.environ.get('NX2A_REPO', '/root/nx2android'))
 MARK = Path(os.environ.get('NX2A_SETUP_MARK', '/root/.nx2a_setup'))
-STATUS = Path(os.environ.get('NX2A_STATUS', '/root/patch_status.txt'))
 BUNDLED = D / 'payload'
 
 
@@ -41,32 +39,12 @@ def setup_if_needed(P, m):
         log('running setup', want)
         r = subprocess.run(['bash', str(P / 'inner_setup.sh')])
         log('setup exit', r.returncode)
-
-
-def sync_porter(P, m):
-    want = m.get('porter_sha')
-    if not want: return
-    mark = REPO / '.nx2a_sha'
-    try: have = mark.read_text().strip()
-    except OSError: have = ''
-    if have != want:
-        log('downloading the porter', want[:9])
-        try:
-            data = fetch(os.environ.get('NX2A_PORTER_URL') or f'https://codeload.github.com/shirai91/nx2android/tar.gz/{want}')
-            tmp = REPO.with_name(REPO.name + '.new'); shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
-            with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as t:
-                if hasattr(tarfile, 'data_filter'): t.extractall(tmp, filter='data')
-                else: t.extractall(tmp)
-            kids = list(tmp.iterdir())
-            src = kids[0] if len(kids) == 1 and kids[0].is_dir() else tmp
-            (src / '.nx2a_sha').write_text(want)
-            shutil.rmtree(REPO, ignore_errors=True); src.rename(REPO); shutil.rmtree(tmp, ignore_errors=True)
-        except Exception as e:
-            log('porter download failed:', e)
-    if not REPO.exists(): return
-    r = run([sys.executable, str(P / 'apply_patches.py'), str(REPO)])
-    STATUS.write_text((r.stdout + r.stderr).strip() + f'\nexit {r.returncode}\n')
-    log('patches:', (r.stdout.strip().splitlines() or ['?'])[-1], '| exit', r.returncode)
+        if r.returncode != 0:
+            raise RuntimeError(f'setup failed (exit {r.returncode}); fix the error and restart nx2android')
+        try: have = int(MARK.read_text().strip())
+        except Exception: have = 0
+        if have < want:
+            raise RuntimeError(f'setup did not record version {want}; restart nx2android to retry')
 
 
 def fetch(url):
@@ -108,7 +86,7 @@ def main():
     crashes = 0
     while True:
         P = pick(); m = manifest(P)
-        setup_if_needed(P, m); sync_porter(P, m)
+        setup_if_needed(P, m)
         env = dict(os.environ, NX2A_VERSION=str(m['version']))
         log('starting payload version', m['version'], 'from', P)
         t0 = time.time()
