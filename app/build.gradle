@@ -26,4 +26,9 @@ android {
     lint { abortOnError false; checkReleaseBuilds false }
 }
 
-dependencies { implementation 'androidx.core:core:1.13.1' }
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    // Pin 12.2.0 because it retains the public one-shot process API used for data transfer.
+    implementation 'dev.rikka.shizuku:api:12.2.0'
+    implementation 'dev.rikka.shizuku:provider:12.2.0'
+}
