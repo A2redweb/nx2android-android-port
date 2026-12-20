@@ -91,12 +91,6 @@ def auto_porter():
         time.sleep(6 * 3600)
 
 
-def auto_update():
-    time.sleep(20)
-    while True:
-        check_update(); time.sleep(300)
-
-
 def need_prebuilt():
     """The .NET tools built in the cloud with runtimes that start on this phone. Returns True when they are active."""
     try:
@@ -488,7 +482,6 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     need_porter()
-    threading.Thread(target=auto_update, daemon=True).start()
     threading.Thread(target=auto_porter, daemon=True).start()
     threading.Thread(target=adb_auto.loop, args=(ENV, lambda: not JOB['done']), daemon=True).start()
     print(f'nx2android GUI {VERSION} on 127.0.0.1:{PORT} (porter: {REPO})', flush=True)
