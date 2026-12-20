@@ -186,9 +186,9 @@ public class ProotService extends Service {
     /** The bundle is a gzip file stored as rootfs.bin. Build tools rewrite assets named *.gz (they unpack them and drop the extension), which broke the first release. */
     private InputStream openRootfs() throws IOException {
         try {
-            return new GZIPInputStream(new BufferedInputStream(getAssets().open("rootfs.bin"), 1 << 16));
+            return new GZIPInputStream(new BufferedInputStream(getAssets().open("rootfs.bin"), 1 << 18), 1 << 18);
         } catch (java.io.FileNotFoundException e) {
-            return new BufferedInputStream(getAssets().open("rootfs.tar"), 1 << 16);   // a build tool already unpacked it
+            return new BufferedInputStream(getAssets().open("rootfs.tar"), 1 << 18);   // a build tool already unpacked it
         }
     }
 
