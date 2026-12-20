@@ -173,7 +173,7 @@ patch('profile overlays', 'porter/pipeline.py', 'NX2A_OVERLAY', [
 
 # 6. when the on-device host fails, keep its whole output (the grep for two words left nothing to read for exit 139)
 patch('device host log', 'porter/pipeline.py', "tail -n 30 job.log'", [
-("""echo "exit $?"; grep -a -e DM_OODLE_JOB -e RED job.log | tail -5'""", """echo "exit $?"; tail -n 30 job.log'"""),
+("""f'grep -a -e DM_OODLE_JOB -e RED job.log | tail -5'""", """f'tail -n 30 job.log'"""),
 ])
 
 # 5g. the host cuts a big memory pool into fixed 256 MB chunks and a buffer that crosses a chunk's end gets no GPU buffer (Three Houses' field model of the lead): the chunk size can be set per game (DM_VK_ZC_CHUNK_MB, a multiple of 64; 256 = upstream's)
@@ -245,8 +245,12 @@ if _newer: patch('shader translator errors in the log (newer)', 'porter/pipeline
 """),
 ])
 if not _newer: patch('shader translator lines in the log', 'porter/pipeline.py', 'NX2A_XLERR2', [
-("""            elif s.startswith('[RED] this Python has no zstd'): say(s)""", """            elif s.startswith('[RED] translator:'): say(s)   # NX2A_XLERR2
-            elif s.startswith('[RED] this Python has no zstd'): say(s)"""),
+("""        def line(s):
+            if m := re.match(r'translating (\\d+) shaders', s): PROG.set(step=f'translating {int(m.group(1)):,} shaders')
+""", """        def line(s):
+            if m := re.match(r'translating (\\d+) shaders', s): PROG.set(step=f'translating {int(m.group(1)):,} shaders')
+            elif s.startswith('[RED] translator:'): say(s)   # NX2A_XLERR2
+"""),
 ])
 
 # 5j. clang / lld crash now and then inside the phone's Ubuntu (ld.lld "Segmentation fault" in realloc while linking the adrenotools libraries, Three Houses): the same command is run again, up to three times
