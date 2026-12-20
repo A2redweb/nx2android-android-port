@@ -138,11 +138,19 @@ async function repair(){$('pstat').textContent='repairing…';const r=await api(
 async function status(){try{const s=await api('/api/status');$('pstat').textContent='porter: '+s.porter+(s.porter_commit?' · '+s.porter_commit:'');if($('pgood'))$('pgood').checked=s.porter_mode==='good';$('ver').textContent='payload '+s.version;$('ban').style.display=s.update_ready?'block':'none'}catch(e){}}
 async function checkUpdate(){$('ver').textContent='checking…';try{const r=await api('/api/checkupdate',{});await status();if(!r.ready)$('ver').textContent+=' · up to date'}catch(e){$('ver').textContent='check failed'}}
 async function restart(){await api('/api/restart',{});$('ban').textContent='Restarting…';const w=setInterval(async()=>{try{await api('/api/status');clearInterval(w);location.reload()}catch(e){}},1500)}
-async function doctor(){const d=await api('/api/doctor');if(d.error){$('checks').textContent=d.error;return}
- $('checks').innerHTML=d.checks.map(c=>`<div class="ck"><span class="dot ${c.ok?'ok':c.required?'no':'opt'}"></span><div><b>${escHtml(c.name)}</b><div class="sm">${escHtml(c.detail)}${c.fix&&!c.ok?'<br>→ '+c.fix:''}</div></div></div>`).join('')}
+async function doctor(){
+ try{
+  const d=await api('/api/doctor');
+  if(d.error){$('checks').textContent=d.error;$('homeHealth').textContent='Setup check unavailable';return}
+  const checks=d.checks||[],ready=checks.filter(c=>c.ok).length,missing=checks.filter(c=>c.required&&!c.ok);
+  $('checks').innerHTML=checks.map(c=>'<div class="ck"><span class="dot '+(c.ok?'ok':c.required?'no':'opt')+'"></span><div><b>'+escHtml(c.name)+'</b><div class="sm">'+escHtml(c.detail)+(c.fix&&!c.ok?'<br>→ '+escHtml(c.fix):'')+'</div></div></div>').join('');
+  $('homeReady').textContent=ready+'/'+checks.length;
+  $('homeHealth').textContent=missing.length?missing.length+' required check(s) need attention. See the checklist below for fixes.':'Your required environment checks are passing.';
+ }catch(e){$('checks').textContent='Setup check failed: '+e.message;$('homeHealth').textContent='Setup check unavailable'}
+}
 async function loadCfg(){const c=await api('/api/config');$('keys').value=c.keys||'';$('outcfg').value=c.out||''}
 async function saveCfg(){const a=await api('/api/config',{key:'keys',value:$('keys').value});const b=await api('/api/config',{key:'out',value:$('outcfg').value});$('cfgmsg').textContent=(a.ok&&b.ok)?'saved':(a.msg||b.msg);doctor()}
-async function tools(){await api('/api/tools',{});tab('log');poll(true)}
+async function tools(){const r=await api('/api/tools',{});if(!r.started)return alert('Another task is already running. Wait for it to finish first.');tab('log');poll(true)}
 function renderInspection(r){
  if(r.error){$('insp').textContent='Could not inspect this folder: '+r.error;$('buildReadyHint').textContent='Fix the folder selection, then inspect again.';return}
  const android=r.android||{},updates=(r.updates||[]).map(x=>(x.version||'Update')+' · '+x.file),dlc=(r.dlc||[]).map(x=>x.title_id+' · '+x.file);
