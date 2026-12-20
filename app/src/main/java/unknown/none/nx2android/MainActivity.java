@@ -319,18 +319,18 @@ public class MainActivity extends Activity {
                         "[ -d \"$src\" ] || { echo 'Data-pack source disappeared'; exit 2; }\n" +
                         "[ -f \"$src/nx2a-data.json\" ] || { echo 'Data-pack manifest is missing'; exit 2; }\n" +
                         "mkdir -p \"$dst\"\n" +
-                        "total=$(find \"$src\" -type f -exec wc -c {} + | awk '{s += $1} END {printf \"%.0f\", s}')\n" +
+                        "total=$(find \"$src\" -type f -exec stat -c %s {} + | awk '{s += $1} END {printf \"%.0f\", s}')\n" +
                         "done_bytes=0\n" +
                         "find \"$src\" -type f | while IFS= read -r f; do\n" +
                         "  rel=${f#\"$src\"/}\n" +
                         "  [ \"$rel\" = 'nx2a-data.json' ] && continue\n" +
-                        "  size=$(wc -c < \"$f\" | tr -d ' ')\n" +
+                        "  size=$(stat -c %s \"$f\")\n" +
                         "  mkdir -p \"$dst/$(dirname \"$rel\")\"\n" +
                         "  cat \"$f\" > \"$dst/$rel\"\n" +
                         "  done_bytes=$((done_bytes + size))\n" +
                         "  printf 'NX2A_PROGRESS:%s:%s\\n' \"$done_bytes\" \"$total\"\n" +
                         "done\n" +
-                        "size=$(wc -c < \"$src/nx2a-data.json\" | tr -d ' ')\n" +
+                        "size=$(stat -c %s \"$src/nx2a-data.json\")\n" +
                         "cat \"$src/nx2a-data.json\" > \"$dst/nx2a-data.json\"\n" +
                         "done_bytes=$((done_bytes + size))\n" +
                         "printf 'NX2A_PROGRESS:%s:%s\\n' \"$done_bytes\" \"$total\"\n" +
