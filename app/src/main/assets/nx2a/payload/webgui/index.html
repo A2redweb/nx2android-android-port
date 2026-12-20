@@ -150,7 +150,7 @@ async function doctor(){
   const checks=d.checks||[],ready=checks.filter(c=>c.ok).length,missing=checks.filter(c=>c.required&&!c.ok);
   $('checks').innerHTML=checks.map(c=>'<div class="ck"><span class="dot '+(c.ok?'ok':c.required?'no':'opt')+'"></span><div><b>'+escHtml(c.name)+'</b><div class="sm">'+escHtml(c.detail)+(c.fix&&!c.ok?'<br>→ '+escHtml(c.fix):'')+'</div></div></div>').join('');
   $('homeReady').textContent=ready+'/'+checks.length;
-  $('homeHealth').textContent=missing.length?missing.length+' required check(s) need attention. See the checklist below for fixes.':'Your required environment checks are passing.';
+  $('homeHealth').textContent=missing.length?missing.length+' required check(s) need attention. Open Setup to see the checklist and fixes.':'Your required environment checks are passing.';
  }catch(e){$('checks').textContent='Setup check failed: '+e.message;$('homeHealth').textContent='Setup check unavailable'}
 }
 async function loadCfg(){const c=await api('/api/config');$('keys').value=c.keys||'';$('outcfg').value=c.out||''}
