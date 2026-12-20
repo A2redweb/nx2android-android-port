@@ -68,7 +68,7 @@ public class ProotService extends Service {
     @Override public void onDestroy() {
         running = false; ready = false;
         if (server != null) server.destroy();
-        if (wl != null && wl.isHeld()) wl.release();
+        releaseWakeLock();
         super.onDestroy();
     }
 
@@ -171,7 +171,16 @@ public class ProotService extends Service {
         } catch (Throwable t) {
             log("ERROR: " + t);
             failed = true; running = false;
+            releaseWakeLock();
+            show("Setup failed. Open nx2android for details.", -1);
         }
+    }
+
+    private synchronized void releaseWakeLock() {
+        if (wl != null && wl.isHeld()) {
+            try { wl.release(); } catch (RuntimeException ignored) { }
+        }
+        wl = null;
     }
 
     /** The bundle is a gzip file stored as rootfs.bin. Build tools rewrite assets named *.gz (they unpack them and drop the extension), which broke the first release. */
@@ -443,8 +452,10 @@ public class ProotService extends Service {
                 String ln;
                 while ((ln = rd.readLine()) != null) log(ln);
             } catch (IOException ignored) { }
-            ready = false; failed = true;
+            ready = false; failed = true; running = false;
             log("The GUI process ended. Tap Retry.");
+            releaseWakeLock();
+            show("The GUI stopped. Open nx2android for details.", -1);
         }, "nx2a-pump").start();
         for (int i = 0; i < 600; i++) {
             if (!p.isAlive()) throw new IOException("the GUI process stopped (exit " + p.exitValue() + ")");
@@ -464,15 +475,32 @@ public class ProotService extends Service {
         if (list == null || list.length == 0) {
             File parent = dst.getParentFile();
             if (parent != null) parent.mkdirs();
+            if (dst.isFile() && sameAsset(path, dst)) return;
             try (InputStream in = getAssets().open(path); OutputStream out = new FileOutputStream(dst)) {
                 byte[] b = new byte[1 << 16];
                 int n;
-                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                while ((n = in.read(b)) != -1) out.write(b, 0, n);
             }
             return;
         }
         dst.mkdirs();
         for (String n : list) copyAssets(path + "/" + n, new File(dst, n));
+    }
+
+    /** Avoid rewriting the bundled payload on every service start when its contents are unchanged. */
+    private boolean sameAsset(String asset, File file) {
+        try (InputStream in = getAssets().open(asset);
+             InputStream existing = new BufferedInputStream(new java.io.FileInputStream(file))) {
+            byte[] a = new byte[1 << 15], b = new byte[1 << 15];
+            while (true) {
+                int na = in.read(a), nb = existing.read(b);
+                if (na != nb) return false;
+                if (na < 0) return true;
+                for (int i = 0; i < na; i++) if (a[i] != b[i]) return false;
+            }
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static void write(File f, String text) throws IOException {
