@@ -336,4 +336,24 @@ subprocess.run = _retry_run
 """),
 ])
 
+
+# 2c. Android shared-storage cleanup
+# Android's shared-storage FUSE layer can report ENOTEMPTY while rmtree is
+# removing a populated RomFS tree. Retry the partially completed removal; each
+# pass removes more entries and avoids aborting after the APK has already built.
+patch('shared-storage data cleanup', 'porter/datapack.py', 'NX2A_RMTREE', [
+("if dst.exists(): shutil.rmtree(dst)", """if dst.exists():   # NX2A_RMTREE
+        import errno as _nx2a_errno, time as _nx2a_time
+        for _nx2a_try in range(12):
+            try:
+                shutil.rmtree(dst)
+                break
+            except OSError as _nx2a_err:
+                if _nx2a_err.errno not in (_nx2a_errno.ENOTEMPTY, _nx2a_errno.EBUSY, _nx2a_errno.EACCES):
+                    raise
+                if _nx2a_try == 11:
+                    raise
+                _nx2a_time.sleep(0.25 * (_nx2a_try + 1))"""),
+])
+
 sys.exit(1 if failed else 0)
