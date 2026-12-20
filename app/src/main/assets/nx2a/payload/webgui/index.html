@@ -59,6 +59,7 @@ a{color:#ff9aaa;text-underline-offset:3px}
  .row{align-items:stretch}
  .row button{white-space:nowrap}
 }
+.mini-stat{flex:1;min-width:0;padding:11px 10px;border:1px solid #383d4b;border-radius:13px;background:#151821}.mini-stat strong{display:block;font-size:18px;line-height:1.2;color:#fff;font-variant-numeric:tabular-nums}.mini-stat span{display:block;margin-top:4px;color:#a5a9b8;font-size:11px}#overview{background:linear-gradient(145deg,#202631,#191b23)}#buildCard{border-color:#66404c}#buildHeadline{font-size:16px}#buildPercent{font-variant-numeric:tabular-nums;color:#ffadba}#buildBar{height:9px;margin:14px 0 9px}#buildBar.running.indeterminate i{width:32%;animation:buildSweep 1.2s ease-in-out infinite alternate}@keyframes buildSweep{from{transform:translateX(0)}to{transform:translateX(210%)}}#buildResult{white-space:pre-wrap;overflow-wrap:anywhere}#out{min-height:100px}#insp{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:390px){.mini-stat{padding:9px 7px}.mini-stat strong{font-size:16px}.mini-stat span{font-size:10px}}
 </style></head><body>
 <header><b class="t"><i>nx2</i>android</b><span id="ver"></span><button onclick="checkUpdate()">Update</button><button id="quit" onclick="quit()" style="display:none">Quit</button></header>
 <div id="ban">An update is ready. <button onclick="restart()">Restart to apply</button></div>
@@ -66,6 +67,7 @@ a{color:#ff9aaa;text-underline-offset:3px}
 <main>
 <section id="setup" class="on">
  <div class="intro"><h1>Your workspace</h1><p>Everything you need to prepare, build, and install Android ports from your phone.</p></div>
+ <div class="card" id="overview"><b>At a glance</b><div class="sm" id="homeHealth">Checking your setup…</div><div class="row" style="margin-top:12px"><div class="mini-stat"><strong id="homeReady">—</strong><span>ready checks</span></div><div class="mini-stat"><strong id="homeStorage">—</strong><span>working files</span></div><div class="mini-stat"><strong id="homeBuild">Idle</strong><span>build status</span></div></div></div>
  <div class="card" style="border-color:#754657;background:linear-gradient(135deg,#30212c,#1b1d27)">
   <b style="font-size:17px">Start here</b><div class="sm">New here? Check your setup first. Once the required tools are ready, choose a game and start its port.</div>
   <div class="row" style="margin-top:12px"><button class="b" onclick="tab('port')">Go to Port</button><button class="b g" onclick="doctor()">Check setup</button></div>
@@ -92,7 +94,7 @@ a{color:#ff9aaa;text-underline-offset:3px}
  <div class="chk"><input type="checkbox" id="keep_work"><span>Keep the working files after the port (faster to port again, but uses a lot of storage)</span></div>
  <label>Build jobs (lower uses less RAM)</label><input type="number" id="jobs" value="3" min="1" max="8">
  </div></details>
- <div class="card"><b>3. Build your Android app</b><div class="sm">Your selected game and build options are ready. Start when you are happy with the settings.</div><button class="b" onclick="port()" style="width:100%">Start port</button></div>
+ <div class="card"><b>3. Build your Android app</b><div class="sm" id="buildReadyHint">Inspect your game folder first. We will check the expected game files before starting.</div><button class="b" id="startPort" onclick="port()" style="width:100%">Start port</button></div>
  <div class="card"><b>Files and storage</b><div class="sm">Look through the private storage of this app (where games are staged and built) or your phone, and delete what you do not need.</div><div class="row"><button class="b g" onclick="fm('/root')">Open file manager</button></div></div>
  <div class="card"><b>Free space</b><div class="sm" id="workinfo">Working files of earlier ports take space in the private storage of this app.</div><div class="row"><button class="b g" onclick="workInfo()">Check</button><button class="b" onclick="cleanWork()">Delete working files</button></div></div>
  <div class="card" id="fin"><b>Finish</b><div class="sm">Install the APK, then copy the game data.</div>
@@ -111,8 +113,8 @@ a{color:#ff9aaa;text-underline-offset:3px}
  <div class="sm" style="margin-top:8px">Pair only once. After that the app finds the changing port and reconnects by itself whenever Wireless debugging is on (it checks about once a minute). Wireless debugging needs Wi-Fi to be connected.</div><pre id="adbout" style="margin-top:10px"></pre></div>
 </section>
 <section id="log">
- <div class="intro"><h1>Build activity</h1><p>Track the current build here. Detailed output is available below when you need to troubleshoot.</p></div><div class="card"><div id="stage" class="sm">idle</div><div class="bar"><i id="pb"></i></div>
- <div class="row"><button class="b g" onclick="cancel()">Cancel</button><button class="b g" onclick="copyLog()">Copy log</button></div></div><pre id="out"></pre></section>
+ <div class="intro"><h1>Build activity</h1><p>Track the current build here. Detailed output is available below when you need to troubleshoot.</p></div><div class="card" id="buildCard"><div class="row" style="justify-content:space-between"><b id="buildHeadline">Ready when you are</b><span id="buildPercent" class="sm">0%</span></div><div id="stage" class="sm" style="margin-top:7px">No active task</div><div class="bar" id="buildBar"><i id="pb"></i></div><div class="row" style="justify-content:space-between"><span class="sm" id="buildElapsed">Elapsed: —</span><span class="sm" id="buildKind"></span></div>
+ <div class="row"><button class="b g" id="cancelBuild" onclick="cancel()" disabled>Cancel build</button><button class="b g" onclick="copyLog()">Copy log</button></div><div class="sm" id="buildResult" style="margin-top:10px"></div></div><pre id="out"></pre></section>
 </main>
 <div id="dlg"><div class="card"><div id="dlgmsg" style="white-space:pre-wrap"></div><div class="row" style="margin-top:12px"><button class="b" id="dlgok">OK</button><button class="b g" id="dlgno">Cancel</button></div></div></div>
 <div id="fmodal"><div class="card"><div id="fplaces" class="row" style="flex-wrap:wrap"></div><div id="fpath" class="sm"></div><div id="flist"></div><div class="row"><button class="b g" onclick="fmAll()">Select all</button><button class="b" onclick="fmDel()">Delete selected</button><button class="b g" onclick="fmodal.style.display='none'">Close</button></div><div id="fmsg" class="sm"></div></div></div>
@@ -196,4 +198,62 @@ async function pick(id,dir,path){places(id,dir);if(window.NX2A&&NX2A.pick){$('mn
  $('msel').style.display=dir?'':'none';$('msel').onclick=()=>{$(id).value=r.path;modal.style.display='none';if(id=='folder')drvLoad()};modal.style.display='block'}
 doctor();loadCfg();status();setInterval(status,60000);
 $('folder').addEventListener('change',drvLoad);$('folder').addEventListener('input',drvLoad);
+
+let nx2aJobRunning=false,nx2aJobStarted=0,nx2aLastFrac=null;
+function nx2aElapsed(ms){let s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+function nx2aBuildState(head,stage,frac,running,kind){
+ $('buildHeadline').textContent=head;$('stage').textContent=stage||'Waiting for output…';$('buildKind').textContent=kind||'';
+ $('buildBar').classList.toggle('running',!!running);$('buildBar').classList.toggle('indeterminate',running&&frac==null);
+ $('buildPercent').textContent=frac==null?(running?'Working…':'—'):Math.round(Math.max(0,Math.min(1,frac))*100)+'%';
+ $('pb').style.width=frac==null?'0':Math.max(0,Math.min(1,frac))*100+'%';
+ $('cancelBuild').disabled=!running;$('startPort').disabled=!!running;$('startPort').textContent=running?'Build running…':'Start port';
+ $('homeBuild').textContent=running?'Running':(head==='Completed successfully'?'Done':'Idle');nx2aJobRunning=!!running;
+}
+async function port(){
+ if(nx2aJobRunning)return;drvSave();let folder=$('folder').value.trim();if(!folder)return alert('Choose your game folder first.');
+ let btn=$('startPort');btn.disabled=true;btn.textContent='Checking game files…';
+ try{
+  let check=await api('/api/inspect',{folder});if(check.error)throw new Error(check.error);
+  let o={folder:folder,app_name:$('app_name').value,package:$('package').value,jobs:$('jobs').value,vulkan_driver:$('vkdriver').value,keep_work:$('keep_work').checked};
+  ['touch','fps60','experimental','install','replace_signer'].forEach(k=>o[k]=$(k).checked);
+  let r=await api('/api/port',o);if(r.error)throw new Error(r.error);if(!r.started)throw new Error('Another task is already running.');
+  tab('log');poll(true);
+ }catch(e){alert(e.message||String(e));btn.disabled=false;btn.textContent='Start port'}
+}
+function poll(reset){
+ if(reset){since=0;raw=[];nx2aJobStarted=Date.now();nx2aLastFrac=null;$('out').textContent='';$('buildResult').textContent='';nx2aBuildState('Preparing build','Starting the build…',null,true,'PORT')}
+ clearInterval(timer);timer=setInterval(tick,1000);tick();
+}
+async function tick(){
+ try{
+  let pair=await Promise.all([api('/api/job?since='+since),api('/api/summary')]),r=pair[0],s=pair[1];since=r.next;
+  for(let ln of r.lines){raw.push(ln);let ev=null;try{ev=JSON.parse(ln)}catch(e){}
+   if(ev&&typeof ev==='object'&&ev.ev){
+    if(ev.ev==='stage'){$('stage').textContent='Stage '+ev.k+'/'+ev.n+': '+ev.name;$('buildHeadline').textContent=ev.name||'Building'}
+    else if(ev.ev==='progress'&&ev.frac!=null){nx2aLastFrac=ev.frac;$('pb').style.width=Math.min(100,100*ev.frac)+'%';$('buildPercent').textContent=Math.round(Math.max(0,Math.min(1,ev.frac))*100)+'%'}
+    else if(ev.ev==='stage_end')$('out').textContent+=(ev.ok?'✓ ':'✗ ')+ev.name+(ev.summary?' — '+ev.summary:'')+'\n';
+    else if(ev.ev==='say'&&ev.msg)$('out').textContent+=String(ev.msg).replace(/\[(RED|GREEN|YELLOW|CYAN|BOLD|DIM|RESET)\]/g,'')+'\n';
+    else if(ev.ev==='result'){$('apkpath').value=ev.apk||'';$('datapath').value=ev.data||'';$('out').textContent+='Done: '+ev.apk+'\n'+ev.data+'\nPackage: '+ev.package+'\n';$('buildResult').textContent='APK: '+(ev.apk||'not reported')+'\nData: '+(ev.data||'not reported')+'\nPackage: '+(ev.package||'not reported')}
+   }else $('out').textContent+=ln+'\n';
+  }
+  if(s.running){let name=s.kind==='install'?'Installing game data':s.kind==='tools'?'Preparing build tools':'Building Android app';nx2aBuildState(name,s.stage||$('stage').textContent,s.frac==null?nx2aLastFrac:s.frac,true,(s.kind||'').toUpperCase());$('buildElapsed').textContent='Elapsed: '+nx2aElapsed(Date.now()-nx2aJobStarted)}
+  else if(!r.done||s.code!==null){clearInterval(timer);let ok=s.code===0;nx2aBuildState(ok?'Completed successfully':'Task stopped',ok?'Your task finished successfully.':'Exited with code '+s.code,ok?1:nx2aLastFrac,false,(s.kind||'').toUpperCase());$('buildElapsed').textContent='Elapsed: '+nx2aElapsed(Date.now()-nx2aJobStarted);if(ok){$('buildResult').textContent=$('buildResult').textContent||'Task completed. Check the output above for generated files.';if(s.kind==='port')tab('port')}else details()}
+  $('out').scrollTop=1e9;
+ }catch(e){$('stage').textContent='Connection hiccup. Retrying…'}
+}
+async function cancel(){if(!nx2aJobRunning)return;if(!await ask('Stop the current task? Any unfinished work will be left incomplete.','Stop task'))return;await api('/api/cancel',{});$('stage').textContent='Stopping task…'}
+async function doctor(){
+ try{let d=await api('/api/doctor');if(d.error){$('checks').textContent=d.error;$('homeHealth').textContent='Could not check setup';return}
+ let checks=d.checks||[],ready=checks.filter(c=>c.ok).length,missing=checks.filter(c=>c.required&&!c.ok);
+ $('checks').innerHTML=checks.map(c=>'<div class="ck"><span class="dot '+(c.ok?'ok':c.required?'no':'opt')+'"></span><div><b>'+c.name+'</b><div class="sm">'+c.detail+(c.fix&&!c.ok?'<br>→ '+c.fix:'')+'</div></div></div>').join('');
+ $('homeReady').textContent=ready+'/'+checks.length;$('homeHealth').textContent=missing.length?missing.length+' required check(s) need attention. See the checklist below for fixes.':'Your required environment checks are passing.';
+ }catch(e){$('homeHealth').textContent='Setup check unavailable: '+e.message}
+}
+async function workInfo(){let r=await api('/api/work'),size=(r.bytes/1e9).toFixed(1)+' GB';$('workinfo').textContent=size+' of working files from '+r.dirs.length+' port(s)'+(r.dirs.length?': '+r.dirs.join(', '):'');$('homeStorage').textContent=size}
+const nx2aDraft=['folder','app_name','package','jobs','vkdriver','touch','fps60','experimental','install','replace_signer','keep_work'];
+function nx2aSaveDraft(){try{let v={};nx2aDraft.forEach(k=>{let e=$(k);if(e)v[k]=e.type==='checkbox'?e.checked:e.value});localStorage.setItem('nx2a-port-draft',JSON.stringify(v))}catch(e){}}
+function nx2aRestoreDraft(){try{let v=JSON.parse(localStorage.getItem('nx2a-port-draft')||'{}');nx2aDraft.forEach(k=>{let e=$(k);if(e&&v[k]!==undefined){if(e.type==='checkbox')e.checked=!!v[k];else e.value=v[k]}});drvLoad()}catch(e){}}
+nx2aRestoreDraft();nx2aDraft.forEach(k=>{let e=$(k);if(e)e.addEventListener('change',nx2aSaveDraft)});
+$('folder').addEventListener('change',()=>{$('buildReadyHint').textContent='Folder selected. Tap Inspect to review its game files before building.'});
+workInfo().catch(()=>{});doctor();
 </script></body></html>
