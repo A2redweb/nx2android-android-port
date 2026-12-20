@@ -41,6 +41,6 @@ echo "[setup] cleaning package indexes and downloaded archives"
 apt-get clean
 rm -rf /var/lib/apt/lists/*
 
-/root/venv/bin/python -c "import lz4, capstone, PIL, fontTools, yaml, Crypto; import compression.zstd"
+/root/venv/bin/python -c "import lz4, capstone, PIL, fontTools, yaml, Crypto"
 /root/venv/bin/python -c "import json; print(json.load(open('$D/payload.json'))['setup'])" > /root/.nx2a_setup
 echo "[setup] finished"
