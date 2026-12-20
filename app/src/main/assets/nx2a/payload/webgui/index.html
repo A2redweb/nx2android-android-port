@@ -161,7 +161,7 @@ function renderInspection(r){
  if(r.reason)rows.push('Compatibility note: '+r.reason);
  if(r.compressed&&r.compressed.length)rows.push('Compressed files: '+r.compressed.join(', ')+' (these need extra temporary storage while extracting).');
  rows.push('GPU note: BC-compressed textures require compatible GPU support. Adreno and Xclipse generally support BC textures; Mali and PowerVR devices may fail on affected games.');
- $('insp').textContent=rows.join('\\n');
+ $('insp').textContent=rows.join('\n');
  $('buildReadyHint').textContent=r.supported?(r.derived?'Profile found, but the selected game version differs from the tested version. Review the compatibility note before building.':'Game profile found. Review the version and device compatibility notes, then start the port.'):(r.experimental?'No Android profile is available. Enable Experimental under Advanced build options to attempt a profile survey.':'No compatible profile found.');
 }
 async function inspect(){
@@ -224,8 +224,8 @@ async function details(){
    if(low.includes('no adb device')||low.includes('adb:')||low.includes('device offline'))hints.push('Open Device, reconnect wireless debugging, and retry only if the build requires device-side shader capture or installation.');
    if(low.includes('vulkan')||low.includes('bc texture'))hints.push('Check GPU compatibility and try a device-appropriate Vulkan driver only if you know it is compatible.');
    if(low.includes('dotnet')||low.includes('runtimeconfig'))hints.push('Run Install / check the ready-made tools from Home, then retry.');
-   const t='--- '+d.file+' (last lines)\\n'+tail+'\\n'+(hints.length?'\\nSuggested checks:\\n• '+hints.join('\\n• ')+'\\n':'');
-   raw.push(t);$('out').textContent+='\\n'+t;$('out').scrollTop=1e9;
+   const t='--- '+d.file+' (last lines)\n'+tail+'\n'+(hints.length?'\nSuggested checks:\n• '+hints.join('\n• ')+'\n':'');
+   raw.push(t);$('out').textContent+='\n'+t;$('out').scrollTop=1e9;
   }
  }catch(e){}
 }
