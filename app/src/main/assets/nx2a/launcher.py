@@ -21,8 +21,20 @@ def manifest(d):
 
 def valid(d):
     m = manifest(d)
-    try: return bool(m) and all(sha((d / rel).read_bytes()) == h for rel, h in m['files'].items())
-    except Exception: return False
+    try:
+        if not isinstance(m, dict) or not isinstance(m.get('files'), dict) or not m['files']:
+            return False
+        int(m['version'])
+        for rel, expected in m['files'].items():
+            p = Path(rel)
+            if p.is_absolute() or '..' in p.parts or not isinstance(expected, str):
+                return False
+            target = d / p
+            if not target.is_file() or sha(target.read_bytes()) != expected:
+                return False
+        return True
+    except Exception:
+        return False
 
 
 def pick():
@@ -60,7 +72,11 @@ def update():
         cfg = json.loads((D / 'update.json').read_text())
         base = os.environ.get('NX2A_UPDATE_BASE') or f"https://raw.githubusercontent.com/{cfg['repo']}/{cfg.get('branch', 'main')}/{cfg['path']}"
         man = json.loads(fetch(base + '/payload.json'))
-        cur = max(int(manifest(BUNDLED)['version']), int((manifest(OTA) or {'version': -1})['version']))
+        bundled_manifest = manifest(BUNDLED)
+        if not isinstance(bundled_manifest, dict) or 'version' not in bundled_manifest:
+            raise ValueError('the bundled payload manifest is missing or invalid')
+        ota_version = int(manifest(OTA)['version']) if valid(OTA) else -1
+        cur = max(int(bundled_manifest['version']), ota_version)
         if int(man['version']) <= cur: return False
         new = OTA.with_name(OTA.name + '.new'); shutil.rmtree(new, ignore_errors=True)
         for rel, h in man['files'].items():
@@ -69,7 +85,15 @@ def update():
             if sha(data) != h: raise ValueError('hash mismatch ' + rel)
             (new / rel).parent.mkdir(parents=True, exist_ok=True); (new / rel).write_bytes(data)
         (new / 'payload.json').write_text(json.dumps(man))
-        shutil.rmtree(OTA, ignore_errors=True); new.rename(OTA)
+        backup = OTA.with_name(OTA.name + '.old')
+        shutil.rmtree(backup, ignore_errors=True)
+        if OTA.exists(): OTA.rename(backup)
+        try:
+            new.rename(OTA)
+        except Exception:
+            if backup.exists() and not OTA.exists(): backup.rename(OTA)
+            raise
+        shutil.rmtree(backup, ignore_errors=True)
         log('update downloaded: version', man['version']); return True
     except Exception as e:
         log('update check failed:', e); return False
