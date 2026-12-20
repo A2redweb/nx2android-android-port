@@ -1,10 +1,10 @@
 {
- "version": 131,
+ "version": 133,
  "setup": 3,
  "porter_sha": "8e030b41caa05b109d497f486cea5f4abd1c7d73",
  "files": {
   "adb_auto.py": "1bd9b7bc9fba898bc6acbb7eb29a3d4a2ee75427cafb98329ff8fe38ec2232a7",
-  "apply_patches.py": "3c759d16e2caa3d0461485f0dca6eded32ed913e6be09ec1badcc1c116847475",
+  "apply_patches.py": "10e94360fcaf8f5c7d2de730cd40c3a3f11ccdefa86b58df19a33fd9e4953d85",
   "dotnet_probe.py": "866983eb4aa53b567bf69e6574a93b00e315c2a85a2c536e95a123b9ded3e53a",
   "fast_tools.py": "665af40effe497d679cef624e0a0da81874900aa43e9fbfef07d172d7cc32070",
   "inner_setup.sh": "61a9a35d89d26d6ee5e97569d697e884d48f0ab1d304222c56dc90fa14759cea",
@@ -13,7 +13,7 @@
   "prebuilt_key.py": "7b15021b38f7fcecf4a7d6e016a4a0aaa21c77d8b33dc375338b53fb423999e5",
   "profiles/runefactoryguardiansofazuma.android.tsv": "78b445b4164356419ff1c67e4af9c71471b986b36c93964846addb15f65acf22",
   "server_state.py": "43eb08dbb456841f78cb56efc902a6642412b07431ae36fc61e4abbe78884802",
-  "webgui/index.html": "41ac9d625a6d6a9a6269ffc25d7c15fad91f8bd2915cafd1c10028118463f8e6",
+  "webgui/index.html": "10625ae76140d2f133b94ee3a0913974c198327a7e9b2ad50cda975eb575291a",
   "webgui/server.py": "3969686c903f306d4e6b3ecae3dd650bf6222e40638994dfafa2c8e93f98f0d4"
  }
 }
