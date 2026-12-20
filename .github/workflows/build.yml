@@ -44,6 +44,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Validate bundled payload scripts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("app/src/main/assets/nx2a/payload")
+          for path in root.rglob("*.py"):
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+          html = (root / "webgui/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+          if not scripts:
+              raise SystemExit("web GUI has no inline script to validate")
+          Path("/tmp/nx2a-webgui.js").write_text("\\n".join(scripts), encoding="utf-8")
+          print("Python payload and web GUI syntax passed")
+          PY
+          node --check /tmp/nx2a-webgui.js
+          bash -n app/src/main/assets/nx2a/payload/inner_setup.sh
       - name: Build APK on every main push and pull request
         id: chg
         run: |
