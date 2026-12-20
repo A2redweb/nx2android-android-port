@@ -221,8 +221,8 @@ def start_job(argv, kind=''):
                 if not chunk:
                     break
                 pending += chunk.decode('utf-8', errors='replace')
-                while '\\n' in pending:
-                    ln, pending = pending.split('\\n', 1)
+                while '\n' in pending:
+                    ln, pending = pending.split('\n', 1)
                     record(ln)
             elif p.poll() is not None:
                 # The main process is gone and no more output is immediately
