@@ -4,6 +4,7 @@ import android.system.Os;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,6 +21,7 @@ final class Tar {
         byte[] h = new byte[512];
         String longName = null, longLink = null, paxPath = null, paxLink = null;
         int entries = 0;
+        byte[] fileBuf = new byte[1 << 18];
         while (readFully(in, h, 512) == 512) {
             if (allZero(h)) break;
             String name = cstr(h, 0, 100);
@@ -63,13 +65,12 @@ final class Tar {
                     File parent = f.getParentFile();
                     if (parent != null) parent.mkdirs();
                     f.delete();
-                    try (OutputStream out = new FileOutputStream(f)) {
-                        byte[] buf = new byte[1 << 16];
+                    try (OutputStream out = new BufferedOutputStream(new FileOutputStream(f), 1 << 18)) {
                         long left = size;
                         while (left > 0) {
-                            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                            int n = in.read(fileBuf, 0, (int) Math.min(fileBuf.length, left));
                             if (n < 0) throw new IOException("tar ended inside " + clean);
-                            out.write(buf, 0, n);
+                            out.write(fileBuf, 0, n);
                             left -= n;
                         }
                     }

@@ -2,10 +2,10 @@ name: build-apk
 permissions:
   contents: write
 concurrency:
-  group: build
+  group: build-${{ github.ref }}
   cancel-in-progress: false
 on:
-  push: { branches: [main] }
+  push: { branches: [main, 'optimization/**'] }
   workflow_dispatch: {}
   schedule:
     - cron: '17 */6 * * *'
@@ -46,7 +46,9 @@ jobs:
         run: |
           # payload files update the app by themselves (no new APK): rebuild only when something else changed, or when started by hand
           build=true
-          if [ "${{ github.event_name }}" = "push" ] && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
+          # Feature branches publish testable APKs on every push. On main, payload-only
+          # changes use OTA and do not need a new APK.
+          if [ "${GITHUB_REF_NAME}" = "main" ] && [ "${{ github.event_name }}" = "push" ] && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
             other=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -Ev '^(app/src/main/assets/nx2a/payload/|docs/|README\.md$|tools/make_prebuilt\.sh$|\.github/workflows/)' || true)
             [ -z "$other" ] && build=false
             echo "changed outside the payload: ${other:-nothing}"
