@@ -386,7 +386,7 @@ patch('shader scan progress', 'nxnative/dm/gfx/tools/shader_split.py', 'NX2A_PRO
 ])
 
 # 5l. turn shader scanner progress lines into live build progress events in the app
-patch('shader scan progress events', 'porter/pipeline.py', 'NX2A_PROGRESS_PIPELINE', [
+patch('shader scan progress events', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PROGRESS_PIPELINE', [
 ("""    run([py, repo / 'dm/gfx/tools/shader_split.py', ','.join(map(str, roms)), ','.join(map(str, mains)), tmp / 'pkg'] + [tmp / 'tables' / n for n in names], logs / 'shader_split.log', env=env)
 """, """    def _shader_scan_line(line):
         if line.startswith('NX2A_PROGRESS '):
