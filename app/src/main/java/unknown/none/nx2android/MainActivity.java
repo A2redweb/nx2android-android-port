@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private ScrollView scroll;
     private final Handler h = new Handler(Looper.getMainLooper());
     private String loadedToken = "";
+    private String lastLogSnapshot = "";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -111,8 +112,14 @@ public class MainActivity extends Activity {
                 }
             } else {
                 if (!loadedToken.isEmpty()) { loadedToken = ""; web.setVisibility(View.GONE); }
-                logView.setText(ProotService.snapshot());
-                scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+                String snapshot = ProotService.snapshot();
+                if (!snapshot.equals(lastLogSnapshot)) {
+                    boolean wasAtBottom = scroll.getChildCount() == 0
+                            || scroll.getScrollY() + scroll.getHeight() >= scroll.getChildAt(0).getHeight() - 24;
+                    logView.setText(snapshot);
+                    lastLogSnapshot = snapshot;
+                    if (wasAtBottom) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+                }
             }
             h.postDelayed(this, 800);
         }
