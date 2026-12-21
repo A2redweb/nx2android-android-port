@@ -1,0 +1,658 @@
+package unknown.none.nx2android;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Fully native application surface. The Python porter remains a local service/API;
+ * no web content is rendered in the user interface.
+ */
+final class NativeUi {
+    private static final int BG = Color.rgb(11, 15, 22);
+    private static final int SURFACE = Color.rgb(24, 31, 42);
+    private static final int SURFACE_2 = Color.rgb(32, 42, 56);
+    private static final int TEXT = Color.rgb(246, 248, 252);
+    private static final int MUTED = Color.rgb(157, 170, 187);
+    private static final int BLUE = Color.rgb(72, 164, 226);
+    private static final int CORAL = Color.rgb(255, 105, 120);
+    private static final int GREEN = Color.rgb(91, 211, 160);
+    private final MainActivity activity;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newFixedThreadPool(3);
+    private FrameLayout root;
+    private LinearLayout pageHost;
+    private LinearLayout nav;
+    private TextView pageTitle;
+    private TextView pageSubtitle;
+    private String page = "home";
+    private EditText folder, appName, packageName, jobs, vulkan, output, keys;
+    private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
+    private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText;
+    private ProgressBar buildProgress;
+    private boolean polling;
+    private int since;
+    private String lastBuildOutput = "";
+    private String apkPath = "", dataPath = "";
+
+    NativeUi(MainActivity activity) { this.activity = activity; }
+
+    View create() {
+        root = new FrameLayout(activity);
+        root.setBackgroundColor(BG);
+        LinearLayout shell = new LinearLayout(activity);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(dp(20), dp(12), dp(20), dp(10));
+        root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout top = new LinearLayout(activity);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView brand = text("nx2android", 18, TEXT, true);
+        brand.setLetterSpacing(-.035f);
+        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        Button settings = pill("Settings", false);
+        settings.setOnClickListener(v -> showSettings());
+        top.addView(settings);
+        shell.addView(top);
+
+        pageTitle = text("Good morning", 30, TEXT, true);
+        pageTitle.setLetterSpacing(-.045f);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
+        titleLp.topMargin = dp(22);
+        shell.addView(pageTitle, titleLp);
+        pageSubtitle = text("Your games, ready for Android.", 14, MUTED, false);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.topMargin = dp(4);
+        shell.addView(pageSubtitle, subLp);
+
+        ScrollView scroller = new ScrollView(activity);
+        scroller.setFillViewport(false);
+        scroller.setClipToPadding(false);
+        scroller.setVerticalScrollBarEnabled(false);
+        pageHost = new LinearLayout(activity);
+        pageHost.setOrientation(LinearLayout.VERTICAL);
+        pageHost.setPadding(0, dp(18), 0, dp(112));
+        scroller.addView(pageHost);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1);
+        scrollLp.topMargin = dp(2);
+        shell.addView(scroller, scrollLp);
+
+        nav = new LinearLayout(activity);
+        nav.setGravity(Gravity.CENTER);
+        nav.setPadding(dp(7), dp(7), dp(7), dp(7));
+        nav.setBackground(glassBackground());
+        nav.setElevation(dp(18));
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        navLp.setMargins(dp(22), 0, dp(22), dp(18));
+        root.addView(nav, navLp);
+        addNav("home", "Home");
+        addNav("setup", "Setup");
+        addNav("port", "Port");
+        addNav("activity", "Activity");
+        showPage("home");
+        refreshHome();
+        startPolling();
+        return root;
+    }
+
+    private void addNav(String id, String label) {
+        TextView item = text(label, 12, MUTED, true);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(8), 0, dp(8), 0);
+        item.setBackground(round(Color.TRANSPARENT, 18, 0, 0));
+        item.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); showPage(id); });
+        nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
+        item.setTag(id);
+    }
+
+    private void updateNav() {
+        for (int i = 0; i < nav.getChildCount(); i++) {
+            TextView v = (TextView) nav.getChildAt(i);
+            boolean selected = page.equals(v.getTag());
+            v.setTextColor(selected ? TEXT : MUTED);
+            v.setBackground(round(selected ? 0x553E91C9 : Color.TRANSPARENT, 16, selected ? 0x665BADE0 : 0, 1));
+            v.setScaleX(selected ? 1f : .98f);
+            v.setScaleY(selected ? 1f : .98f);
+        }
+    }
+
+    private void showPage(String id) {
+        page = id;
+        updateNav();
+        pageHost.animate().alpha(0f).translationY(dp(5)).setDuration(90).withEndAction(() -> {
+            pageHost.removeAllViews();
+            if ("home".equals(id)) buildHome();
+            else if ("setup".equals(id)) buildSetup();
+            else if ("port".equals(id)) buildPort();
+            else buildActivity();
+            pageHost.setAlpha(0f);
+            pageHost.setTranslationY(dp(7));
+            pageHost.animate().alpha(1f).translationY(0).setDuration(230).start();
+        }).start();
+        if ("home".equals(id)) {
+            pageTitle.setText("Good morning");
+            pageSubtitle.setText("Your games, ready for Android.");
+        } else if ("setup".equals(id)) {
+            pageTitle.setText("Setup");
+            pageSubtitle.setText("A quick health check of your build environment.");
+            refreshDoctor();
+        } else if ("port".equals(id)) {
+            pageTitle.setText("Create a port");
+            pageSubtitle.setText("Turn a supported Switch game into an Android app.");
+        } else {
+            pageTitle.setText("Activity");
+            pageSubtitle.setText("Build progress, logs, and completed files.");
+            refreshActivity();
+        }
+    }
+
+    private void buildHome() {
+        LinearLayout hero = card();
+        TextView kicker = text("YOUR WORKSPACE", 11, BLUE, true);
+        kicker.setLetterSpacing(.12f);
+        hero.addView(kicker);
+        TextView headline = text("A better home\nfor your game ports.", 25, TEXT, true);
+        headline.setLetterSpacing(-.035f);
+        addTop(hero, headline, 9);
+        addTop(hero, text("Prepare your environment, choose a game, and let nx2android handle the build.", 14, MUTED, false), 8);
+        Button start = primary("Start a new port");
+        addTop(hero, start, 17);
+        start.setOnClickListener(v -> showPage("port"));
+        pageHost.addView(hero);
+
+        LinearLayout status = card();
+        status.addView(text("Build environment", 17, TEXT, true));
+        healthText = text("Checking your setup…", 13, MUTED, false);
+        addTop(status, healthText, 7);
+        Button setup = pill("View setup", false);
+        addTop(status, setup, 13);
+        setup.setOnClickListener(v -> showPage("setup"));
+        pageHost.addView(status);
+
+        LinearLayout outputs = card();
+        outputs.addView(text("Recent exports", 17, TEXT, true));
+        outputText = text("Loading completed APKs…", 13, MUTED, false);
+        addTop(outputs, outputText, 9);
+        pageHost.addView(outputs);
+        loadOutputs();
+        refreshDoctor();
+        LinearLayout quick = card();
+        quick.addView(text("Quick actions", 17, TEXT, true));
+        Button tools = pill("Prepare build tools", false);
+        addTop(quick, tools, 10);
+        tools.setOnClickListener(v -> post("/api/tools", new JSONObject(), result -> {
+            if (result.optBoolean("started")) { toast("Preparing build tools"); showPage("activity"); }
+            else toast("A task is already running");
+        }));
+        pageHost.addView(quick);
+    }
+
+    private void buildSetup() {
+        LinearLayout status = card();
+        status.addView(text("Environment health", 17, TEXT, true));
+        healthText = text("Checking required components…", 13, MUTED, false);
+        addTop(status, healthText, 8);
+        Button check = pill("Run checks again", false);
+        addTop(status, check, 12);
+        check.setOnClickListener(v -> refreshDoctor());
+        pageHost.addView(status);
+
+        LinearLayout settings = card();
+        settings.addView(text("Build preferences", 17, TEXT, true));
+        settings.addView(text("These settings are used by the porter itself.", 13, MUTED, false));
+        keys = field("prod.keys path");
+        output = field("Output folder");
+        addTop(settings, keys, 12);
+        addTop(settings, output, 9);
+        Button save = primary("Save preferences");
+        addTop(settings, save, 13);
+        save.setOnClickListener(v -> saveConfig());
+        pageHost.addView(settings);
+
+        LinearLayout maintenance = card();
+        maintenance.addView(text("Porter maintenance", 17, TEXT, true));
+        Button repair = pill("Repair porter installation", false);
+        Button prebuilt = pill("Install ready-made build tools", false);
+        Button clean = pill("Clean temporary build files", false);
+        addTop(maintenance, repair, 10);
+        addTop(maintenance, prebuilt, 8);
+        addTop(maintenance, clean, 8);
+        repair.setOnClickListener(v -> post("/api/repair", new JSONObject(), r -> toast(r.optString("msg", "Repair finished"))));
+        prebuilt.setOnClickListener(v -> post("/api/prebuilt", new JSONObject(), r -> toast(r.optJSONArray("report") == null ? r.optString("error", "Tools ready") : "Build tools installed")));
+        clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
+        pageHost.addView(maintenance);
+        loadConfig();
+    }
+
+    private void buildPort() {
+        LinearLayout source = card();
+        source.addView(text("Game files", 17, TEXT, true));
+        source.addView(text("Choose the folder that directly contains your NSP, XCI, NSZ, or XCZ files.", 13, MUTED, false));
+        folder = field("Game folder path");
+        addTop(source, folder, 12);
+        Button browse = pill("Browse folders", false);
+        addTop(source, browse, 8);
+        browse.setOnClickListener(v -> activity.pickNativePath("folder", true));
+        pageHost.addView(source);
+
+        LinearLayout identity = card();
+        identity.addView(text("App identity", 17, TEXT, true));
+        appName = field("App name");
+        packageName = field("Package name");
+        addTop(identity, appName, 12);
+        addTop(identity, packageName, 8);
+        pageHost.addView(identity);
+
+        LinearLayout options = card();
+        options.addView(text("Build options", 17, TEXT, true));
+        jobs = field("Parallel jobs (default: 2)");
+        vulkan = field("Vulkan driver (optional)");
+        addTop(options, jobs, 12);
+        addTop(options, vulkan, 8);
+        touch = check("Touch controls");
+        fps60 = check("Enable 60 FPS profile");
+        experimental = check("Experimental port (unsupported profiles)");
+        install = check("Install APK when finished");
+        replaceSigner = check("Replace APK signer when needed");
+        keepWork = check("Keep temporary build files");
+        options.addView(touch);
+        options.addView(fps60);
+        options.addView(experimental);
+        options.addView(install);
+        options.addView(replaceSigner);
+        options.addView(keepWork);
+        pageHost.addView(options);
+
+        LinearLayout action = card();
+        action.addView(text("Ready when you are", 17, TEXT, true));
+        action.addView(text("The build runs in the background and keeps its output files after completion.", 13, MUTED, false));
+        Button go = primary("Inspect and start port");
+        addTop(action, go, 14);
+        go.setOnClickListener(v -> startPort());
+        pageHost.addView(action);
+        restoreDraft();
+    }
+
+    private void buildActivity() {
+        LinearLayout progress = card();
+        progress.addView(text("Current task", 17, TEXT, true));
+        buildStage = text("No active task", 14, MUTED, false);
+        addTop(progress, buildStage, 8);
+        buildPercent = text("—", 12, BLUE, true);
+        addTop(progress, buildPercent, 4);
+        buildProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        buildProgress.setMax(1000);
+        addTop(progress, buildProgress, 8);
+        Button cancel = pill("Cancel task", false);
+        addTop(progress, cancel, 12);
+        cancel.setOnClickListener(v -> post("/api/cancel", new JSONObject(), r -> toast(r.optString("msg", "Cancellation requested"))));
+        pageHost.addView(progress);
+
+        LinearLayout logs = card();
+        logs.addView(text("Build output", 17, TEXT, true));
+        buildLog = text(lastBuildOutput.isEmpty() ? "Output will appear here when a task starts." : lastBuildOutput, 12, MUTED, false);
+        buildLog.setTypeface(Typeface.MONOSPACE);
+        buildLog.setTextIsSelectable(true);
+        addTop(logs, buildLog, 10);
+        Button copy = pill("Copy log", false);
+        addTop(logs, copy, 10);
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Activity.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("nx2android log", lastBuildOutput));
+            toast("Log copied");
+        });
+        pageHost.addView(logs);
+
+        LinearLayout files = card();
+        files.addView(text("Latest outputs", 17, TEXT, true));
+        outputText = text("Loading…", 13, MUTED, false);
+        addTop(files, outputText, 8);
+        Button installButton = pill("Install latest APK", false);
+        addTop(files, installButton, 10);
+        installButton.setOnClickListener(v -> {
+            if (apkPath.isEmpty()) toast("No APK path available yet");
+            else activity.installNativeApk(apkPath);
+        });
+        Button transfer = pill("Transfer game data with Shizuku", false);
+        addTop(files, transfer, 8);
+        transfer.setOnClickListener(v -> {
+            if (dataPath.isEmpty()) toast("No data pack path available yet");
+            else activity.installNativeData(dataPath, "");
+        });
+        pageHost.addView(files);
+        refreshActivity();
+    }
+
+    private void refreshHome() {
+        refreshDoctor();
+        loadOutputs();
+    }
+
+    private void refreshDoctor() {
+        get("/api/doctor", r -> {
+            JSONArray checks = r.optJSONArray("checks");
+            if (healthText == null) return;
+            if (checks == null) { healthText.setText(r.optString("error", "Setup check unavailable")); return; }
+            int good = 0, required = 0, missing = 0;
+            StringBuilder details = new StringBuilder();
+            for (int i=0;i<checks.length();i++) {
+                JSONObject c = checks.optJSONObject(i);
+                if (c == null) continue;
+                boolean ok = c.optBoolean("ok"), req = c.optBoolean("required");
+                if (ok) good++;
+                if (req) { required++; if (!ok) missing++; }
+                details.append(ok ? "✓ " : req ? "• " : "○ ")
+                        .append(c.optString("name")).append("\n")
+                        .append(c.optString("detail")).append("\n\n");
+            }
+            healthText.setText(good + "/" + checks.length() + " checks passing\n" + (missing == 0 ? "All required components are ready." : missing + " required check(s) need attention.") + "\n\n" + details);
+        });
+    }
+
+    private void loadOutputs() {
+        get("/api/outputs", r -> {
+            if (outputText == null) return;
+            JSONArray items = r.optJSONArray("items");
+            if (items == null || items.length() == 0) { outputText.setText("No completed APKs yet. Your exported games will appear here."); return; }
+            StringBuilder b = new StringBuilder("Saved in ").append(r.optString("folder", "output folder")).append("\n\n");
+            for (int i=0;i<Math.min(items.length(), 8);i++) {
+                JSONObject x = items.optJSONObject(i);
+                if (x == null) continue;
+                b.append(x.optString("name")).append("\n").append(x.optString("apk"))
+                        .append(" · ").append(String.format(java.util.Locale.US, "%.1f MB", x.optDouble("apk_bytes") / 1e6)).append("\n\n");
+                if (i == 0) apkPath = x.optString("apk", "");
+            }
+            outputText.setText(b.toString());
+        });
+    }
+
+    private void loadConfig() {
+        get("/api/config", r -> {
+            if (keys != null) keys.setText(r.optString("keys", ""));
+            if (output != null) output.setText(r.optString("out", ""));
+        });
+    }
+
+    private void saveConfig() {
+        JSONObject a = new JSONObject(), b = new JSONObject();
+        try { a.put("key", "keys"); a.put("value", keys.getText().toString()); b.put("key", "out"); b.put("value", output.getText().toString()); }
+        catch (Exception ignored) { }
+        post("/api/config", a, x -> post("/api/config", b, y -> { toast(y.optString("msg", "Settings saved")); refreshDoctor(); }));
+    }
+
+    private void startPort() {
+        if (folder == null || folder.getText().toString().trim().isEmpty()) { toast("Choose your game folder first"); return; }
+        JSONObject o = new JSONObject();
+        try {
+            o.put("folder", folder.getText().toString().trim());
+            o.put("app_name", appName.getText().toString().trim());
+            o.put("package", packageName.getText().toString().trim());
+            o.put("jobs", jobs.getText().toString().trim());
+            o.put("vulkan_driver", vulkan.getText().toString().trim());
+            o.put("touch", touch.isChecked()); o.put("fps60", fps60.isChecked());
+            o.put("experimental", experimental.isChecked()); o.put("install", install.isChecked());
+            o.put("replace_signer", replaceSigner.isChecked()); o.put("keep_work", keepWork.isChecked());
+        } catch (Exception ignored) { }
+        JSONObject inspect = new JSONObject();
+        try { inspect.put("folder", folder.getText().toString().trim()); } catch (Exception ignored) { }
+        post("/api/inspect", inspect, checked -> {
+            if (checked.has("error")) { toast(checked.optString("error")); return; }
+            post("/api/port", o, result -> {
+                if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
+                since = 0; lastBuildOutput = ""; showPage("activity"); toast("Port started");
+            });
+        });
+    }
+
+    private void restoreDraft() {
+        android.content.SharedPreferences p = activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE);
+        if (folder != null) folder.setText(p.getString("folder", ""));
+        if (appName != null) appName.setText(p.getString("app_name", ""));
+        if (packageName != null) packageName.setText(p.getString("package", ""));
+        if (jobs != null) jobs.setText(p.getString("jobs", "2"));
+        if (vulkan != null) vulkan.setText(p.getString("vulkan", ""));
+        if (touch != null) touch.setChecked(p.getBoolean("touch", true));
+        if (fps60 != null) fps60.setChecked(p.getBoolean("fps60", false));
+        if (experimental != null) experimental.setChecked(p.getBoolean("experimental", false));
+        if (install != null) install.setChecked(p.getBoolean("install", false));
+        if (replaceSigner != null) replaceSigner.setChecked(p.getBoolean("replace_signer", false));
+        if (keepWork != null) keepWork.setChecked(p.getBoolean("keep_work", false));
+        if (folder != null) folder.addTextChangedListener(watcher("folder"));
+        if (appName != null) appName.addTextChangedListener(watcher("app_name"));
+        if (packageName != null) packageName.addTextChangedListener(watcher("package"));
+    }
+
+    private android.text.TextWatcher watcher(String key) {
+        return new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int st,int c,int a) {}
+            public void onTextChanged(CharSequence s,int st,int before,int count) {
+                activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE).edit().putString(key, s.toString()).apply();
+            }
+            public void afterTextChanged(android.text.Editable e) {}
+        };
+    }
+
+    void onPicked(String id, String path) {
+        if ("folder".equals(id) && folder != null) folder.setText(path);
+    }
+
+    void onDataTransfer(String message, boolean success) {
+        if (buildStage != null && "activity".equals(page)) buildStage.setText(message);
+        if (success) { dataPath = ""; toast(message); }
+    }
+
+    private void startPolling() {
+        main.post(new Runnable() {
+            @Override public void run() {
+                if (root == null) return;
+                if (activity != null && ProotService.ready) refreshActivityState();
+                main.postDelayed(this, 1100);
+            }
+        });
+    }
+
+    private void refreshActivity() {
+        get("/api/job?since=" + since, r -> appendJob(r));
+        get("/api/summary", r -> updateSummary(r));
+        loadOutputs();
+    }
+
+    private void refreshActivityState() {
+        if (!"activity".equals(page)) return;
+        get("/api/summary", this::updateSummary);
+        get("/api/job?since=" + since, this::appendJob);
+    }
+
+    private void appendJob(JSONObject r) {
+        JSONArray lines = r.optJSONArray("lines");
+        if (lines != null) for (int i=0;i<lines.length();i++) {
+            String line = lines.optString(i);
+            lastBuildOutput += line + "\n";
+            try {
+                JSONObject ev = new JSONObject(line);
+                if ("result".equals(ev.optString("ev"))) {
+                    apkPath = ev.optString("apk", "");
+                    dataPath = ev.optString("data", "");
+                }
+            } catch (Exception ignored) { }
+        }
+        since = r.optInt("next", since);
+        if (buildLog != null) buildLog.setText(lastBuildOutput);
+    }
+
+    private void updateSummary(JSONObject r) {
+        if (buildStage == null) return;
+        boolean running = r.optBoolean("running");
+        String stage = r.optString("stage", running ? "Working…" : "No active task");
+        buildStage.setText(stage);
+        if (buildPercent != null) {
+            if (r.isNull("frac")) buildPercent.setText(running ? "Working…" : r.isNull("code") ? "—" : (r.optInt("code") == 0 ? "Completed" : "Stopped"));
+            else {
+                int pct = (int)(r.optDouble("frac") * 100);
+                buildPercent.setText(pct + "%");
+                if (buildProgress != null) buildProgress.setProgress(pct * 10);
+            }
+        }
+    }
+
+    private void showSettings() {
+        LinearLayout body = new LinearLayout(activity);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(22), dp(20), dp(22), dp(18));
+        body.addView(text("Appearance, service access, and app information.", 14, MUTED, false));
+        shizukuText = text(shizukuStatus(), 13, TEXT, false);
+        addTop(body, shizukuText, 14);
+        Button test = pill("Test Shizuku access", false);
+        Button open = pill("Open Shizuku", false);
+        Button about = pill("About nx2android", false);
+        addTop(body, test, 8); addTop(body, open, 8); addTop(body, about, 8);
+        test.setOnClickListener(v -> activity.runNativeShizukuTest());
+        open.setOnClickListener(v -> activity.openShizuku());
+        about.setOnClickListener(v -> toast("nx2android · Native Android interface"));
+        new android.app.AlertDialog.Builder(activity)
+                .setTitle("Settings").setView(body).setPositiveButton("Done", null).show();
+    }
+
+    private String shizukuStatus() {
+        try {
+            if (!rikka.shizuku.Shizuku.pingBinder()) return "Shizuku is not connected. Start its service to enable automatic data transfer.";
+            if (rikka.shizuku.Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) return "Shizuku is running, but nx2android has not been authorized yet.";
+            return "Shizuku is connected and nx2android is authorized.";
+        } catch (Exception e) { return "Shizuku status unavailable: " + e.getMessage(); }
+    }
+
+    private void get(String path, java.util.function.Consumer<JSONObject> done) {
+        request(path, null, done);
+    }
+    private void post(String path, JSONObject body, java.util.function.Consumer<JSONObject> done) {
+        request(path, body, done);
+    }
+    private void request(String path, JSONObject body, java.util.function.Consumer<JSONObject> done) {
+        io.execute(() -> {
+            JSONObject result;
+            try {
+                HttpURLConnection c = (HttpURLConnection)new URL("http://127.0.0.1:" + ProotService.PORT + path).openConnection();
+                c.setConnectTimeout(5000); c.setReadTimeout(20000);
+                c.setRequestProperty("Cookie", "nx2a=" + ProotService.token);
+                if (body != null) {
+                    c.setRequestMethod("POST"); c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                    c.setFixedLengthStreamingMode(bytes.length);
+                    try (OutputStream out = c.getOutputStream()) { out.write(bytes); }
+                }
+                InputStream stream = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+                StringBuilder data = new StringBuilder();
+                if (stream != null) try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line; while ((line = br.readLine()) != null) data.append(line);
+                }
+                result = new JSONObject(data.length() == 0 ? "{}" : data.toString());
+                c.disconnect();
+            } catch (Exception e) {
+                result = new JSONObject();
+                try { result.put("error", e.getMessage() == null ? e.toString() : e.getMessage()); } catch (Exception ignored) { }
+            }
+            JSONObject finalResult = result;
+            main.post(() -> { if (done != null) done.accept(finalResult); });
+        });
+    }
+
+    private LinearLayout card() {
+        LinearLayout v = new LinearLayout(activity);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(19), dp(18), dp(19), dp(18));
+        v.setBackground(round(SURFACE, 23, 0xFF344252, 1));
+        v.setElevation(dp(2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(13);
+        v.setLayoutParams(lp);
+        return v;
+    }
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView v = new TextView(activity);
+        v.setText(value); v.setTextSize(size); v.setTextColor(color);
+        v.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        v.setIncludeFontPadding(false);
+        v.setLineSpacing(dp(2), 1f);
+        return v;
+    }
+    private EditText field(String hint) {
+        EditText e = new EditText(activity);
+        e.setSingleLine(true); e.setTextSize(14); e.setTextColor(TEXT); e.setHintTextColor(MUTED);
+        e.setHint(hint); e.setPadding(dp(14), dp(11), dp(14), dp(11));
+        e.setBackground(round(0xFF101722, 13, 0xFF3A4A5C, 1));
+        return e;
+    }
+    private CheckBox check(String label) {
+        CheckBox c = new CheckBox(activity);
+        c.setText(label); c.setTextColor(TEXT); c.setTextSize(14);
+        c.setButtonTintList(android.content.res.ColorStateList.valueOf(BLUE));
+        c.setPadding(0, dp(5), 0, dp(5));
+        return c;
+    }
+    private Button primary(String label) {
+        Button b = new Button(activity);
+        b.setText(label); b.setAllCaps(false); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setTextColor(Color.WHITE); b.setPadding(dp(17), dp(8), dp(17), dp(8));
+        b.setBackground(round(CORAL, 14, 0, 0)); b.setMinHeight(dp(48));
+        return b;
+    }
+    private Button pill(String label, boolean primary) {
+        Button b = new Button(activity);
+        b.setText(label); b.setAllCaps(false); b.setTextSize(13); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setTextColor(primary ? Color.WHITE : TEXT); b.setPadding(dp(13), dp(6), dp(13), dp(6));
+        b.setBackground(round(primary ? CORAL : SURFACE_2, 13, 0xFF46576B, 1)); b.setMinHeight(dp(43));
+        return b;
+    }
+    private GradientDrawable round(int color, int radius, int stroke, int strokeDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color); d.setCornerRadius(dp(radius));
+        if (stroke != 0) d.setStroke(dp(strokeDp), stroke);
+        return d;
+    }
+    private android.graphics.drawable.Drawable glassBackground() {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xE62B3747, 0xE616202D});
+        d.setCornerRadius(dp(28)); d.setStroke(dp(1), 0x667E9BB7);
+        return d;
+    }
+    private void addTop(LinearLayout parent, View child, int margin) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(margin); parent.addView(child, lp);
+    }
+    private int dp(float v) { return Math.round(v * activity.getResources().getDisplayMetrics().density); }
+    private void toast(String s) { Toast.makeText(activity, s, Toast.LENGTH_LONG).show(); }
+}
