@@ -104,7 +104,9 @@ public class MainActivity extends Activity {
         boolean firstRun = !marker.isFile();
         float density = getResources().getDisplayMetrics().density;
         int p = (int) (density + 0.5f);
-        int bg = 0xFFF5F6FA, ink = 0xFF20212A, muted = 0xFF747887;
+        boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        int bg = dark ? 0xFF0E0E10 : 0xFFF5F6FA, ink = dark ? 0xFFF5F5F7 : 0xFF20212A, muted = dark ? 0xFFA1A1A6 : 0xFF747887;
         int accent = 0xFF625BEE;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bg);
@@ -171,9 +173,9 @@ public class MainActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(20*p, 20*p, 20*p, 20*p);
         GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setColor(0xFFFFFFFF);
+        panelBg.setColor(dark ? 0xFF1C1C1E : 0xFFFFFFFF);
         panelBg.setCornerRadius(23*p);
-        panelBg.setStroke(1*p, 0xFFE7E8EF);
+        panelBg.setStroke(1*p, dark ? 0xFF38383A : 0xFFE7E8EF);
         panel.setBackground(panelBg);
         panel.setElevation(2*p);
         content.addView(panel, new LinearLayout.LayoutParams(-1, -2));
@@ -226,13 +228,13 @@ public class MainActivity extends Activity {
                 number.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 number.setGravity(Gravity.CENTER);
                 GradientDrawable numberBg = new GradientDrawable();
-                numberBg.setColor(0xFFF0EFFF);
+                numberBg.setColor(dark ? 0xFF2C2A4A : 0xFFF0EFFF);
                 numberBg.setCornerRadius(9*p);
                 number.setBackground(numberBg);
                 row.addView(number, new LinearLayout.LayoutParams(32*p, 30*p));
                 TextView label = new TextView(this);
                 label.setText(step[1]);
-                label.setTextColor(0xFF454754);
+                label.setTextColor(dark ? 0xFFD1D1D6 : 0xFF454754);
                 label.setTextSize(12);
                 LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, -2, 1f);
                 labelLp.leftMargin = 11*p;
@@ -246,7 +248,7 @@ public class MainActivity extends Activity {
         scroll = new ScrollView(this);
         scroll.setVisibility(View.GONE);
         scroll.setFillViewport(false);
-        scroll.setBackgroundColor(0xFFFFFFFF);
+        scroll.setBackgroundColor(dark ? 0xFF1C1C1E : 0xFFFFFFFF);
         logView = new TextView(this);
         logView.setTextColor(0xFF555968);
         logView.setTextSize(11);
@@ -368,6 +370,8 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        // Inside a sub-page, Back returns to Home; only Home sends the app to the background.
+        if (nativeUi != null && nativeUi.handleBack()) return;
         moveTaskToBack(true);
     }
 
@@ -477,7 +481,9 @@ public class MainActivity extends Activity {
                         "mkdir -p \"$dst\"\n" +
                         "total=$(find \"$src\" -type f -exec stat -c %s {} + | awk '{s += $1} END {printf \"%.0f\", s}')\n" +
                         "done_bytes=0\n" +
-                        "find \"$src\" -type f | while IFS= read -r f; do\n" +
+                        "lst=\"/data/local/tmp/nx2a-copy-$$.list\"\n" +
+                        "find \"$src\" -type f > \"$lst\"\n" +
+                        "while IFS= read -r f; do\n" +
                         "  rel=${f#\"$src\"/}\n" +
                         "  [ \"$rel\" = 'nx2a-data.json' ] && continue\n" +
                         "  size=$(stat -c %s \"$f\")\n" +
@@ -485,7 +491,8 @@ public class MainActivity extends Activity {
                         "  cat \"$f\" > \"$dst/$rel\"\n" +
                         "  done_bytes=$((done_bytes + size))\n" +
                         "  printf 'NX2A_PROGRESS:%s:%s\\n' \"$done_bytes\" \"$total\"\n" +
-                        "done\n" +
+                        "done < \"$lst\"\n" +
+                        "rm -f \"$lst\"\n" +
                         "size=$(stat -c %s \"$src/nx2a-data.json\")\n" +
                         "cat \"$src/nx2a-data.json\" > \"$dst/nx2a-data.json\"\n" +
                         "done_bytes=$((done_bytes + size))\n" +
@@ -584,24 +591,6 @@ public class MainActivity extends Activity {
         Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
         if (launch != null) startActivity(launch);
         else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
-    }
-
-    private void showNativeSettings() {
-        String status;
-        try {
-            if (!Shizuku.pingBinder()) status = "Shizuku service: not connected\nStart Shizuku first.";
-            else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) status = "Shizuku service: connected\nApp access: not authorized";
-            else status = "Shizuku service: connected\nApp access: authorized\nProcess test: not run";
-        } catch (Exception e) { status = "Status unavailable: " + e.getMessage(); }
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("nx2android Settings")
-                .setMessage("Shizuku diagnostics\n\nShizuku\n" + status
-                        + "\n\nTest Shizuku runs a harmless privileged identity check. It does not change files.")
-                .setPositiveButton("Test Shizuku", (d, w) -> runShizukuAccessTest())
-                .setNeutralButton("Open Shizuku", (d, w) -> {
-                    Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
-                    if (launch != null) startActivity(launch);
-                    else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
-                }).setNegativeButton("Close", null).show();
     }
 
     private void runShizukuAccessTest() {
