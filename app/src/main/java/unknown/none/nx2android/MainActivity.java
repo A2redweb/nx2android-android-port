@@ -477,7 +477,7 @@ public class MainActivity extends Activity {
             else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) status = "Shizuku service: connected\nApp access: not authorized";
             else status = "Shizuku service: connected\nApp access: authorized\nProcess test: not run";
         } catch (Exception e) { status = "Status unavailable: " + e.getMessage(); }
-        new AlertDialog.Builder(this).setTitle("nx2android Settings")
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("nx2android Settings")
                 .setMessage("Shizuku diagnostics\n\nShizuku\n" + status
                         + "\n\nTest Shizuku runs a harmless privileged identity check. It does not change files.")
                 .setPositiveButton("Test Shizuku", (d, w) -> runShizukuAccessTest())
@@ -491,7 +491,7 @@ public class MainActivity extends Activity {
     private void runShizukuAccessTest() {
         try {
             if (!Shizuku.pingBinder()) {
-                new AlertDialog.Builder(this).setTitle("Shizuku is not running")
+                new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("Shizuku is not running")
                         .setMessage("Start the Shizuku service, return here, and run the test again.")
                         .setPositiveButton("Open Shizuku", (d, w) -> {
                             Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
@@ -527,13 +527,13 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { output = e.getClass().getSimpleName() + ": " + e.getMessage(); }
                 final int resultCode = exit;
                 final String resultText = output;
-                runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+                runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_Material_Light_Dialog_Alert)
                         .setTitle(resultCode == 0 && resultText.contains("NX2A_SHIZUKU_OK") ? "Shizuku is working" : "Shizuku test failed")
                         .setMessage("Exit code: " + resultCode + "\n" + resultText)
                         .setPositiveButton("Done", null).show());
             }, "nx2a-shizuku-diagnostic").start();
         } catch (Exception e) {
-            new AlertDialog.Builder(this).setTitle("Shizuku test failed")
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("Shizuku test failed")
                     .setMessage(e.toString()).setPositiveButton("OK", null).show();
         }
     }
