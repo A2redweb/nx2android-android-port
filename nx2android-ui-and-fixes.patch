@@ -1,0 +1,716 @@
+diff --git a/app/src/main/java/unknown/none/nx2android/MainActivity.java b/app/src/main/java/unknown/none/nx2android/MainActivity.java
+index 9ccf8b0..32baa45 100644
+--- a/app/src/main/java/unknown/none/nx2android/MainActivity.java
++++ b/app/src/main/java/unknown/none/nx2android/MainActivity.java
+@@ -104,7 +104,9 @@ public class MainActivity extends Activity {
+         boolean firstRun = !marker.isFile();
+         float density = getResources().getDisplayMetrics().density;
+         int p = (int) (density + 0.5f);
+-        int bg = 0xFFF5F6FA, ink = 0xFF20212A, muted = 0xFF747887;
++        boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
++                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
++        int bg = dark ? 0xFF0E0E10 : 0xFFF5F6FA, ink = dark ? 0xFFF5F5F7 : 0xFF20212A, muted = dark ? 0xFFA1A1A6 : 0xFF747887;
+         int accent = 0xFF625BEE;
+         FrameLayout root = new FrameLayout(this);
+         root.setBackgroundColor(bg);
+@@ -171,9 +173,9 @@ public class MainActivity extends Activity {
+         panel.setOrientation(LinearLayout.VERTICAL);
+         panel.setPadding(20*p, 20*p, 20*p, 20*p);
+         GradientDrawable panelBg = new GradientDrawable();
+-        panelBg.setColor(0xFFFFFFFF);
++        panelBg.setColor(dark ? 0xFF1C1C1E : 0xFFFFFFFF);
+         panelBg.setCornerRadius(23*p);
+-        panelBg.setStroke(1*p, 0xFFE7E8EF);
++        panelBg.setStroke(1*p, dark ? 0xFF38383A : 0xFFE7E8EF);
+         panel.setBackground(panelBg);
+         panel.setElevation(2*p);
+         content.addView(panel, new LinearLayout.LayoutParams(-1, -2));
+@@ -226,13 +228,13 @@ public class MainActivity extends Activity {
+                 number.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                 number.setGravity(Gravity.CENTER);
+                 GradientDrawable numberBg = new GradientDrawable();
+-                numberBg.setColor(0xFFF0EFFF);
++                numberBg.setColor(dark ? 0xFF2C2A4A : 0xFFF0EFFF);
+                 numberBg.setCornerRadius(9*p);
+                 number.setBackground(numberBg);
+                 row.addView(number, new LinearLayout.LayoutParams(32*p, 30*p));
+                 TextView label = new TextView(this);
+                 label.setText(step[1]);
+-                label.setTextColor(0xFF454754);
++                label.setTextColor(dark ? 0xFFD1D1D6 : 0xFF454754);
+                 label.setTextSize(12);
+                 LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                 labelLp.leftMargin = 11*p;
+@@ -246,7 +248,7 @@ public class MainActivity extends Activity {
+         scroll = new ScrollView(this);
+         scroll.setVisibility(View.GONE);
+         scroll.setFillViewport(false);
+-        scroll.setBackgroundColor(0xFFFFFFFF);
++        scroll.setBackgroundColor(dark ? 0xFF1C1C1E : 0xFFFFFFFF);
+         logView = new TextView(this);
+         logView.setTextColor(0xFF555968);
+         logView.setTextSize(11);
+@@ -368,6 +370,8 @@ public class MainActivity extends Activity {
+     }
+ 
+     @Override public void onBackPressed() {
++        // Inside a sub-page, Back returns to Home; only Home sends the app to the background.
++        if (nativeUi != null && nativeUi.handleBack()) return;
+         moveTaskToBack(true);
+     }
+ 
+@@ -477,7 +481,9 @@ public class MainActivity extends Activity {
+                         "mkdir -p \"$dst\"\n" +
+                         "total=$(find \"$src\" -type f -exec stat -c %s {} + | awk '{s += $1} END {printf \"%.0f\", s}')\n" +
+                         "done_bytes=0\n" +
+-                        "find \"$src\" -type f | while IFS= read -r f; do\n" +
++                        "lst=\"/data/local/tmp/nx2a-copy-$$.list\"\n" +
++                        "find \"$src\" -type f > \"$lst\"\n" +
++                        "while IFS= read -r f; do\n" +
+                         "  rel=${f#\"$src\"/}\n" +
+                         "  [ \"$rel\" = 'nx2a-data.json' ] && continue\n" +
+                         "  size=$(stat -c %s \"$f\")\n" +
+@@ -485,7 +491,8 @@ public class MainActivity extends Activity {
+                         "  cat \"$f\" > \"$dst/$rel\"\n" +
+                         "  done_bytes=$((done_bytes + size))\n" +
+                         "  printf 'NX2A_PROGRESS:%s:%s\\n' \"$done_bytes\" \"$total\"\n" +
+-                        "done\n" +
++                        "done < \"$lst\"\n" +
++                        "rm -f \"$lst\"\n" +
+                         "size=$(stat -c %s \"$src/nx2a-data.json\")\n" +
+                         "cat \"$src/nx2a-data.json\" > \"$dst/nx2a-data.json\"\n" +
+                         "done_bytes=$((done_bytes + size))\n" +
+@@ -586,24 +593,6 @@ public class MainActivity extends Activity {
+         else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
+     }
+ 
+-    private void showNativeSettings() {
+-        String status;
+-        try {
+-            if (!Shizuku.pingBinder()) status = "Shizuku service: not connected\nStart Shizuku first.";
+-            else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) status = "Shizuku service: connected\nApp access: not authorized";
+-            else status = "Shizuku service: connected\nApp access: authorized\nProcess test: not run";
+-        } catch (Exception e) { status = "Status unavailable: " + e.getMessage(); }
+-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("nx2android Settings")
+-                .setMessage("Shizuku diagnostics\n\nShizuku\n" + status
+-                        + "\n\nTest Shizuku runs a harmless privileged identity check. It does not change files.")
+-                .setPositiveButton("Test Shizuku", (d, w) -> runShizukuAccessTest())
+-                .setNeutralButton("Open Shizuku", (d, w) -> {
+-                    Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+-                    if (launch != null) startActivity(launch);
+-                    else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
+-                }).setNegativeButton("Close", null).show();
+-    }
+-
+     private void runShizukuAccessTest() {
+         try {
+             if (!Shizuku.pingBinder()) {
+diff --git a/app/src/main/java/unknown/none/nx2android/NativeUi.java b/app/src/main/java/unknown/none/nx2android/NativeUi.java
+index 6e05c0a..a427e40 100644
+--- a/app/src/main/java/unknown/none/nx2android/NativeUi.java
++++ b/app/src/main/java/unknown/none/nx2android/NativeUi.java
+@@ -64,6 +64,8 @@ final class NativeUi {
+     private TextView pageTitle;
+     private TextView pageSubtitle;
+     private String page = "home";
++    private TextView brandView;
++    private final Runnable doctorPoll = this::refreshDoctor;
+     private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput, defaultOutputPath;
+     private CheckBox customIdentity;
+     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
+@@ -123,6 +125,10 @@ final class NativeUi {
+         resolvePalette();
+         if (root == null) return;
+         root.setBackgroundColor(BG);
++        if (brandView != null) brandView.setTextColor(TEXT);
++        if (pageTitle != null) pageTitle.setTextColor(TEXT);
++        if (pageSubtitle != null) pageSubtitle.setTextColor(MUTED);
++        if (navContainer != null) navContainer.setBackground(dockBackground());
+         Window w = activity.getWindow();
+         w.setStatusBarColor(BG); w.setNavigationBarColor(BG);
+         w.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+@@ -144,16 +150,16 @@ final class NativeUi {
+ 
+         LinearLayout top = new LinearLayout(activity);
+         top.setGravity(Gravity.CENTER_VERTICAL);
+-        TextView brand = text("nx2android", 18, TEXT, true);
+-        brand.setLetterSpacing(-.035f);
+-        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
++        brandView = text("nx2android", 17, TEXT, true);
++        brandView.setLetterSpacing(-.02f);
++        top.addView(brandView, new LinearLayout.LayoutParams(0, -2, 1));
+         Button settings = pill("Settings", false);
+         settings.setOnClickListener(v -> showSettings());
+         top.addView(settings);
+         shell.addView(top);
+ 
+-        pageTitle = text("Good morning", 30, TEXT, true);
+-        pageTitle.setLetterSpacing(0f);
++        pageTitle = text(greeting(), 34, TEXT, true);
++        pageTitle.setLetterSpacing(-.025f);
+         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
+         titleLp.topMargin = dp(22);
+         shell.addView(pageTitle, titleLp);
+@@ -183,7 +189,7 @@ final class NativeUi {
+         root.addView(navContainer, navLp);
+ 
+         navIndicator = new View(activity);
+-        navIndicator.setBackground(round(BLUE, 16, 0, 0));
++        navIndicator.setBackground(round(tint(BLUE, 0x2E), 16, 0, 0));
+         navIndicator.setElevation(0f);
+         FrameLayout.LayoutParams indicatorLp = new FrameLayout.LayoutParams(0, dp(52), Gravity.TOP | Gravity.START);
+         indicatorLp.topMargin = dp(10);
+@@ -209,6 +215,15 @@ final class NativeUi {
+         return root;
+     }
+ 
++    private String greeting() {
++        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
++        return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
++    }
++
++    private static int tint(int color, int alpha) {
++        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
++    }
++
+     private void showStartupAnimation() {
+         if (root == null) return;
+         FrameLayout splash = new FrameLayout(activity);
+@@ -297,7 +312,7 @@ final class NativeUi {
+             canvas.save();
+             canvas.translate((getWidth() - 24f * scale) / 2f, (getHeight() - 24f * scale) / 2f);
+             canvas.scale(scale, scale);
+-            paint.setColor(selected ? Color.WHITE : MUTED);
++            paint.setColor(selected ? BLUE : MUTED);
+             paint.setStyle(Paint.Style.STROKE);
+             paint.setStrokeWidth(1.8f);
+             paint.setStrokeCap(Paint.Cap.ROUND);
+@@ -337,14 +352,14 @@ final class NativeUi {
+     private void updateNav() {
+         if (nav == null) return;
+         final int indicatorToken = ++navAnimationToken;
+-        if (navIndicator != null) navIndicator.setBackground(round(BLUE, 16, 0, 0));
++        if (navIndicator != null) navIndicator.setBackground(round(tint(BLUE, 0x2E), 16, 0, 0));
+         for (int i = 0; i < nav.getChildCount(); i++) {
+             LinearLayout item = (LinearLayout) nav.getChildAt(i);
+             boolean selected = page.equals(item.getTag());
+             NavIcon glyph = (NavIcon) item.getChildAt(0);
+             TextView caption = (TextView) item.getChildAt(1);
+             glyph.setSelected(selected);
+-            caption.setTextColor(selected ? Color.WHITE : MUTED);
++            caption.setTextColor(selected ? BLUE : MUTED);
+             item.setBackgroundColor(Color.TRANSPARENT);
+             glyph.animate().cancel();
+             caption.animate().cancel();
+@@ -410,7 +425,7 @@ final class NativeUi {
+                     .setInterpolator(new android.view.animation.PathInterpolator(.18f,.78f,.22f,1f)).start();
+         }).start();
+         if ("home".equals(id)) {
+-            pageTitle.setText("Good morning");
++            pageTitle.setText(greeting());
+             pageSubtitle.setText("Your games, ready for Android.");
+         } else if ("setup".equals(id)) {
+             pageTitle.setText("Setup");
+@@ -797,7 +812,8 @@ final class NativeUi {
+                 if (healthText != null) healthText.setText("Checking build environment…");
+                 if (setupSummary != null) setupSummary.setText("Checking installed components…");
+                 if (setupDetails != null) setupDetails.setText("This can take a few minutes on first launch. The check is running in the background.");
+-                main.postDelayed(this::refreshDoctor, 1500);
++                main.removeCallbacks(doctorPoll);
++                main.postDelayed(doctorPoll, 1500);
+                 return;
+             }
+             JSONArray checks = r.optJSONArray("checks");
+@@ -1024,7 +1040,7 @@ final class NativeUi {
+ 
+     void onDataTransfer(String message, boolean success) {
+         if (buildStage != null && "activity".equals(page)) buildStage.setText(message);
+-        if (success) { dataPath = ""; toast(message); }
++        if (success) dataPath = "";
+     }
+ 
+     private final Runnable poller = new Runnable() {
+@@ -1035,7 +1051,7 @@ final class NativeUi {
+         }
+     };
+ 
+-    private void startPolling() { main.post(poller); }
++    private void startPolling() { main.removeCallbacks(poller); main.post(poller); }
+ 
+     void destroy() {
+         main.removeCallbacks(poller);
+@@ -1056,6 +1072,12 @@ final class NativeUi {
+     }
+ 
+     private void appendJob(JSONObject r) {
++        int next = r.optInt("next", since);
++        if (next < since) {          // the server started a new job; read its output from the beginning
++            since = 0;
++            lastBuildOutput = "";
++            return;
++        }
+         JSONArray lines = r.optJSONArray("lines");
+         if (lines != null) for (int i=0;i<lines.length();i++) {
+             String line = lines.optString(i);
+@@ -1069,7 +1091,8 @@ final class NativeUi {
+                 }
+             } catch (Exception ignored) { }
+         }
+-        since = r.optInt("next", since);
++        since = next;
++        if (lastBuildOutput.length() > 60000) lastBuildOutput = lastBuildOutput.substring(lastBuildOutput.length() - 40000);
+         if (buildLog != null) buildLog.setText(lastBuildOutput);
+     }
+ 
+@@ -1079,7 +1102,10 @@ final class NativeUi {
+         String stage = r.optString("stage", running ? "Working…" : "No active task");
+         buildStage.setText(stage);
+         if (buildPercent != null) {
+-            if (r.isNull("frac")) buildPercent.setText(running ? "Working…" : r.isNull("code") ? "—" : (r.optInt("code") == 0 ? "Completed" : "Stopped"));
++            if (r.isNull("frac")) {
++                buildPercent.setText(running ? "Working…" : r.isNull("code") ? "—" : (r.optInt("code") == 0 ? "Completed" : "Stopped"));
++                if (!running && buildProgress != null) buildProgress.setProgress(r.optInt("code") == 0 ? 1000 : 0);
++            }
+             else {
+                 int pct = (int)(r.optDouble("frac") * 100);
+                 buildPercent.setText(pct + "%");
+@@ -1090,77 +1116,91 @@ final class NativeUi {
+ 
+     private void showSettings() {
+         Dialog dialog = new Dialog(activity);
++        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
++
++        // An iOS-style bottom sheet: rounded top corners, a grabber, and grouped rounded sections.
+         LinearLayout panel = new LinearLayout(activity);
+         panel.setOrientation(LinearLayout.VERTICAL);
+-        panel.setPadding(dp(20), dp(17), dp(20), dp(16));
+-        panel.setBackground(round(SURFACE, 24, isDarkPalette() ? 0xFF3A3A3C : 0xFFE5E5EA, 1));
++        panel.setPadding(dp(16), dp(8), dp(16), dp(18));
++        float sheetRadius = dp(22);
++        GradientDrawable sheet = new GradientDrawable();
++        sheet.setColor(BG);
++        sheet.setCornerRadii(new float[]{sheetRadius, sheetRadius, sheetRadius, sheetRadius, 0, 0, 0, 0});
++        panel.setBackground(sheet);
++
++        View grabber = new View(activity);
++        grabber.setBackground(round(isDarkPalette() ? 0xFF48484A : 0xFFC7C7CC, 3, 0, 0));
++        LinearLayout.LayoutParams grabLp = new LinearLayout.LayoutParams(dp(36), dp(5));
++        grabLp.gravity = Gravity.CENTER_HORIZONTAL;
++        grabLp.bottomMargin = dp(8);
++        panel.addView(grabber, grabLp);
+ 
+         LinearLayout header = new LinearLayout(activity);
+         header.setGravity(Gravity.CENTER_VERTICAL);
++        header.setPadding(dp(4), 0, 0, dp(4));
+         TextView title = text("Settings", 22, TEXT, true);
+-        title.setLetterSpacing(-.035f);
++        title.setLetterSpacing(-.02f);
+         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+-        TextView close = text("Done", 15, BLUE, true);
+-        close.setGravity(Gravity.CENTER);
+-        close.setPadding(dp(10), dp(8), dp(2), dp(8));
+-        close.setOnClickListener(v -> dialog.dismiss());
+-        header.addView(close);
++        TextView done = text("Done", 17, BLUE, true);
++        done.setPadding(dp(10), dp(8), dp(4), dp(8));
++        done.setOnClickListener(v -> dialog.dismiss());
++        header.addView(done);
+         panel.addView(header);
+ 
+         ScrollView scroll = new ScrollView(activity);
+-        scroll.setFillViewport(false);
+         scroll.setVerticalScrollBarEnabled(false);
++        scroll.setClipToPadding(false);
+         LinearLayout body = new LinearLayout(activity);
+         body.setOrientation(LinearLayout.VERTICAL);
+-        body.setPadding(0, dp(4), 0, dp(10));
++        body.setPadding(0, 0, 0, dp(8));
+         scroll.addView(body);
+-        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, -2);
+-        scrollLp.topMargin = dp(4);
+-        panel.addView(scroll, scrollLp);
++        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+ 
+-        sectionTitle(body, "Appearance");
+-        addSettingText(body, "Theme", "Choose how nx2android looks.");
+-        addChoiceRow(body, new String[]{"System", "Light", "Dark"}, new String[]{"system", "light", "dark"}, themeMode, value -> {
++        LinearLayout g = sectionGroup(body, "Appearance");
++        addChoiceRow(g, "Theme", new String[]{"System", "Light", "Dark"}, new String[]{"system", "light", "dark"}, themeMode, value -> {
+             themeMode = value; savePreference("theme", value); applyAppearance();
++            dialog.dismiss(); showSettings();
+         });
+-        addSettingText(body, "Accent colour", "Change the app's highlight colour.");
+-        addChoiceRow(body, new String[]{"Blue", "Purple", "Pink", "Green", "Orange", "Teal"}, new String[]{"blue", "purple", "pink", "green", "orange", "teal"}, accentName, value -> {
++        addAccentRow(g, accentName, value -> {
+             accentName = value; savePreference("accent", value); applyAppearance();
++            dialog.dismiss(); showSettings();
+         });
+ 
+-        sectionTitle(body, "Interface");
+-        addSwitch(body, "Compact layout", compactMode, value -> {
+-            compactMode = value; savePreference("compact", value); toast("Compact layout applies to newly opened screens.");
++        g = sectionGroup(body, "Interface");
++        addSwitch(g, "Compact layout", compactMode, value -> {
++            compactMode = value; savePreference("compact", value);
++            toast("Compact layout applies to newly opened screens.");
+         });
+-        addSwitch(body, "Reduce motion", reduceMotion, value -> {
++        addSwitch(g, "Reduce motion", reduceMotion, value -> {
+             reduceMotion = value; savePreference("reduce_motion", value); updateNav();
+         });
+-        addSwitch(body, "Haptic feedback", hapticsEnabled, value -> {
++        addSwitch(g, "Haptic feedback", hapticsEnabled, value -> {
+             hapticsEnabled = value; savePreference("haptics", value);
+         });
+ 
+-        sectionTitle(body, "Environment");
+-        addSettingText(body, "Build environment", "Review dependencies, update the porter, manage storage, and edit game paths.");
++        g = sectionGroup(body, "Environment");
++        addItem(g, rowText("Build environment", "Review dependencies, update the porter, manage storage, and edit game paths."));
+         Button environment = pill("Open environment setup", false);
+-        addTop(body, environment, 8);
++        addItem(g, environment);
+         environment.setOnClickListener(v -> { dialog.dismiss(); showPage("setup"); });
+ 
+-        sectionTitle(body, "Porting defaults");
+-        addSettingText(body, "Build preferences", "Set defaults for new ports.");
++        g = sectionGroup(body, "Porting defaults");
++        addItem(g, rowText("Parallel jobs", "Between 1 and 8. Used when starting a new port."));
+         EditText defaultJobs = field("Parallel jobs");
+         defaultJobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+         defaultJobs.setText(preferences.getString("default_jobs", "2"));
+-        addTop(body, defaultJobs, 8);
++        addItem(g, defaultJobs);
++        addItem(g, rowText("Default output folder", "Optional. Leave empty to use the app's default folder."));
+         defaultOutputPath = field("Default output folder (optional)");
+         defaultOutputPath.setText(preferences.getString("default_output", ""));
+-        addTop(body, defaultOutputPath, 8);
++        addItem(g, defaultOutputPath);
+         Button browseDefaultOutput = pill("Choose default output folder", false);
+-        addTop(body, browseDefaultOutput, 7);
++        addItem(g, browseDefaultOutput);
+         browseDefaultOutput.setOnClickListener(v -> activity.pickNativePath("default_output", true));
+-        addSwitch(body, "Keep build files after completion", preferences.getBoolean("default_keep_work", false), value -> savePreference("default_keep_work", value));
+-        addSwitch(body, "Confirm version-mismatch builds", preferences.getBoolean("confirm_mismatch", true), value -> savePreference("confirm_mismatch", value));
++        addSwitch(g, "Keep build files after completion", preferences.getBoolean("default_keep_work", false), value -> savePreference("default_keep_work", value));
++        addSwitch(g, "Confirm version-mismatch builds", preferences.getBoolean("confirm_mismatch", true), value -> savePreference("confirm_mismatch", value));
+         Button saveDefaults = primary("Save porting defaults");
+-        addTop(body, saveDefaults, 10);
++        addItem(g, saveDefaults);
+         saveDefaults.setOnClickListener(v -> {
+             try {
+                 int count = Integer.parseInt(defaultJobs.getText().toString().trim());
+@@ -1168,22 +1208,26 @@ final class NativeUi {
+                 savePreference("default_jobs", String.valueOf(count));
+             } catch (Exception e) { toast("Enter a valid parallel job count"); return; }
+             savePreference("default_output", defaultOutputPath.getText().toString().trim());
++            // Drafts on the Port tab would otherwise keep overriding these new defaults.
++            activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE).edit()
++                    .remove("jobs").remove("port_output").apply();
+             toast("Porting defaults saved");
+         });
+ 
+-        sectionTitle(body, "Services");
+-        shizukuText = text(shizukuStatus(), 13, TEXT, false);
+-        addTop(body, shizukuText, 4);
++        g = sectionGroup(body, "Services");
++        shizukuText = text(shizukuStatus(), 15, TEXT, false);
++        addItem(g, shizukuText);
+         Button test = pill("Test Shizuku access", false);
+         Button open = pill("Open Shizuku", false);
+-        addTop(body, test, 8); addTop(body, open, 8);
++        addItem(g, test);
++        addItem(g, open);
+         test.setOnClickListener(v -> activity.runNativeShizukuTest());
+         open.setOnClickListener(v -> activity.openShizuku());
+ 
+-        sectionTitle(body, "App");
+-        addSettingText(body, "nx2android", "Native Android interface · Local porter service");
++        g = sectionGroup(body, "App");
++        addItem(g, rowText("nx2android", "Native Android interface · Local porter service"));
+         Button reset = pill("Reset appearance settings", false);
+-        addTop(body, reset, 8);
++        addItem(g, reset);
+         reset.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
+                 .setTitle("Reset appearance?")
+                 .setMessage("Theme, accent and interface preferences return to defaults. Porting settings stay unchanged.")
+@@ -1197,14 +1241,15 @@ final class NativeUi {
+ 
+         dialog.setContentView(panel);
+         dialog.show();
+-        android.view.Window window = dialog.getWindow();
++        Window window = dialog.getWindow();
+         if (window != null) {
+             window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+             window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+             WindowManager.LayoutParams params = window.getAttributes();
+-            params.width = Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(28), dp(520));
+-            params.height = (int)(activity.getResources().getDisplayMetrics().heightPixels * .82f);
+-            params.gravity = Gravity.CENTER;
++            int screenWidth = activity.getResources().getDisplayMetrics().widthPixels;
++            params.width = Math.min(screenWidth, dp(520));
++            params.height = (int) (activity.getResources().getDisplayMetrics().heightPixels * .9f);
++            params.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+             params.dimAmount = .38f;
+             window.setAttributes(params);
+         }
+@@ -1213,64 +1258,125 @@ final class NativeUi {
+     private interface SettingChanged { void changed(String value); }
+     private interface ToggleChanged { void changed(boolean value); }
+ 
+-    private void sectionTitle(LinearLayout parent, String title) {
+-        TextView t = text(title, 16, TEXT, true);
+-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+-        lp.topMargin = dp(20); lp.bottomMargin = dp(6); parent.addView(t, lp);
++    /** A grouped, rounded section (the iOS "inset grouped" style). Returns the card that holds its rows. */
++    private LinearLayout sectionGroup(LinearLayout body, String header) {
++        TextView label = text(header.toUpperCase(java.util.Locale.US), 13, MUTED, false);
++        label.setLetterSpacing(.03f);
++        label.setPadding(dp(16), 0, 0, 0);
++        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, -2);
++        labelLp.topMargin = dp(22); labelLp.bottomMargin = dp(7);
++        body.addView(label, labelLp);
++        LinearLayout group = new LinearLayout(activity);
++        group.setOrientation(LinearLayout.VERTICAL);
++        group.setBackground(round(SURFACE, 14, isDarkPalette() ? 0 : 0xFFE4E4E8, 1));
++        body.addView(group, new LinearLayout.LayoutParams(-1, -2));
++        return group;
++    }
++
++    /** Adds a row to a grouped section, with a hairline separator above every row after the first. */
++    private void addItem(LinearLayout group, View child) {
++        if (group.getChildCount() > 0) {
++            View separator = new View(activity);
++            separator.setBackgroundColor(isDarkPalette() ? 0xFF38383A : 0xFFE5E5EA);
++            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(.5f)));
++            sLp.leftMargin = dp(16);
++            group.addView(separator, sLp);
++        }
++        LinearLayout wrap = new LinearLayout(activity);
++        wrap.setOrientation(LinearLayout.VERTICAL);
++        wrap.setPadding(dp(16), dp(12), dp(16), dp(12));
++        wrap.addView(child, new LinearLayout.LayoutParams(-1, -2));
++        group.addView(wrap, new LinearLayout.LayoutParams(-1, -2));
+     }
+ 
+-    private void addSettingText(LinearLayout parent, String title, String subtitle) {
+-        addTop(parent, text(title + "\n" + subtitle, 13, MUTED, false), 4);
++    private LinearLayout rowText(String title, String subtitle) {
++        LinearLayout col = new LinearLayout(activity);
++        col.setOrientation(LinearLayout.VERTICAL);
++        col.addView(text(title, 17, TEXT, false), new LinearLayout.LayoutParams(-1, -2));
++        TextView sub = text(subtitle, 13, MUTED, false);
++        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
++        subLp.topMargin = dp(3);
++        col.addView(sub, subLp);
++        return col;
+     }
+ 
+-    private void addChoiceRow(LinearLayout parent, String[] labels, String[] values, String selected, SettingChanged callback) {
+-        LinearLayout row = new LinearLayout(activity);
+-        row.setOrientation(LinearLayout.HORIZONTAL);
+-        row.setPadding(dp(3), dp(3), dp(3), dp(3));
+-        row.setBackground(round(SURFACE_2, 13, isDarkPalette() ? 0xFF48484A : 0xFFE0E0E5, 1));
++    private void addChoiceRow(LinearLayout group, String title, String[] labels, String[] values, String selected, SettingChanged callback) {
++        LinearLayout col = new LinearLayout(activity);
++        col.setOrientation(LinearLayout.VERTICAL);
++        col.addView(text(title, 17, TEXT, false), new LinearLayout.LayoutParams(-1, -2));
++        // Segmented control: a tinted track with a raised selected segment.
++        LinearLayout segments = new LinearLayout(activity);
++        segments.setPadding(dp(2), dp(2), dp(2), dp(2));
++        segments.setBackground(round(isDarkPalette() ? 0xFF2C2C2E : 0xFFE9E9EE, 9, 0, 0));
+         TextView[] choices = new TextView[values.length];
+-        String[] activeValue = { selected };
+         for (int i = 0; i < labels.length; i++) {
+             final String value = values[i];
+-            TextView choice = text(labels[i], 11, TEXT, true);
+-            choices[i] = choice;
++            TextView choice = text(labels[i], 14, TEXT, true);
+             choice.setGravity(Gravity.CENTER);
+-            choice.setPadding(dp(2), dp(8), dp(2), dp(8));
+-            choice.setOnClickListener(v -> {
+-                activeValue[0] = value;
+-                callback.changed(value);
+-                for (int j = 0; j < choices.length; j++) {
+-                    boolean active = values[j].equals(activeValue[0]);
+-                    choices[j].setTextColor(active ? Color.WHITE : TEXT);
+-                    choices[j].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
+-                }
+-            });
+-            row.addView(choice, new LinearLayout.LayoutParams(0, dp(38), 1));
++            choice.setPadding(dp(4), dp(7), dp(4), dp(7));
++            choices[i] = choice;
++            choice.setOnClickListener(v -> callback.changed(value));
++            segments.addView(choice, new LinearLayout.LayoutParams(0, -2, 1));
+         }
++        paintChoices(choices, values, selected);
++        LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(-1, -2);
++        segLp.topMargin = dp(10);
++        col.addView(segments, segLp);
++        addItem(group, col);
++    }
++
++    private void paintChoices(TextView[] choices, String[] values, String active) {
+         for (int i = 0; i < choices.length; i++) {
+-            boolean active = values[i].equals(activeValue[0]);
+-            choices[i].setTextColor(active ? Color.WHITE : TEXT);
+-            choices[i].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
++            boolean on = values[i].equals(active);
++            choices[i].setTextColor(TEXT);
++            choices[i].setBackground(round(on ? (isDarkPalette() ? 0xFF636366 : Color.WHITE) : Color.TRANSPARENT, 7, 0, 0));
++        }
++    }
++
++    /** Colour swatches instead of text labels: six names never fit a phone's width. */
++    private void addAccentRow(LinearLayout group, String selected, SettingChanged callback) {
++        LinearLayout col = new LinearLayout(activity);
++        col.setOrientation(LinearLayout.VERTICAL);
++        col.addView(text("Accent colour", 17, TEXT, false), new LinearLayout.LayoutParams(-1, -2));
++        LinearLayout swatches = new LinearLayout(activity);
++        swatches.setGravity(Gravity.CENTER_VERTICAL);
++        String[] names = {"blue", "purple", "pink", "green", "orange", "teal"};
++        int[] colors = {Color.rgb(0, 122, 255), Color.rgb(175, 82, 222), Color.rgb(255, 55, 95),
++                Color.rgb(48, 209, 88), Color.rgb(255, 149, 0), Color.rgb(90, 200, 250)};
++        for (int i = 0; i < names.length; i++) {
++            final String name = names[i];
++            FrameLayout slot = new FrameLayout(activity);
++            View dot = new View(activity);
++            GradientDrawable d = new GradientDrawable();
++            d.setShape(GradientDrawable.OVAL);
++            d.setColor(colors[i]);
++            if (name.equals(selected)) d.setStroke(dp(2), isDarkPalette() ? 0xFFFFFFFF : 0xFF1C1C1E);
++            dot.setBackground(d);
++            slot.addView(dot, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
++            slot.setOnClickListener(v -> callback.changed(name));
++            swatches.addView(slot, new LinearLayout.LayoutParams(0, dp(40), 1));
+         }
+-        addTop(parent, row, 7);
++        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-1, -2);
++        swLp.topMargin = dp(8);
++        col.addView(swatches, swLp);
++        addItem(group, col);
+     }
+ 
+-    private void addSwitch(LinearLayout parent, String label, boolean checked, ToggleChanged callback) {
++    private void addSwitch(LinearLayout group, String label, boolean checked, ToggleChanged callback) {
+         android.widget.Switch toggle = new android.widget.Switch(activity);
+         toggle.setText(label);
+         toggle.setTextColor(TEXT);
+-        toggle.setTextSize(14);
++        toggle.setTextSize(17);
+         toggle.setShowText(false);
+         toggle.setChecked(checked);
+-        toggle.setPadding(0, dp(5), 0, dp(5));
+         toggle.setThumbTintList(new android.content.res.ColorStateList(
+                 new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+-                new int[]{Color.WHITE, isDarkPalette() ? 0xFFB8B8BD : 0xFFF2F2F7}));
++                new int[]{Color.WHITE, isDarkPalette() ? 0xFFB8B8BD : 0xFFFFFFFF}));
+         toggle.setTrackTintList(new android.content.res.ColorStateList(
+                 new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+-                new int[]{BLUE, isDarkPalette() ? 0xFF555559 : 0xFFD1D1D6}));
++                new int[]{Color.rgb(52, 199, 89), isDarkPalette() ? 0xFF39393D : 0xFFE9E9EA}));
+         toggle.setOnCheckedChangeListener((button, value) -> callback.changed(value));
+-        addTop(parent, toggle, 5);
++        addItem(group, toggle);
+     }
+ 
+     private String shizukuStatus() {
+@@ -1322,7 +1428,7 @@ final class NativeUi {
+         v.setOrientation(LinearLayout.VERTICAL);
+         int inset = compactMode ? 15 : 19;
+         v.setPadding(dp(inset), dp(compactMode ? 14 : 18), dp(inset), dp(compactMode ? 14 : 18));
+-        v.setBackground(round(SURFACE, 20, isDarkPalette() ? 0xFF38383A : 0xFFE4E4E8, 1));
++        v.setBackground(round(SURFACE, 16, isDarkPalette() ? 0 : 0xFFE4E4E8, 1));
+         v.setElevation(0f);
+         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+         lp.bottomMargin = dp(13);
+@@ -1332,16 +1438,17 @@ final class NativeUi {
+     private TextView text(String value, int size, int color, boolean bold) {
+         TextView v = new TextView(activity);
+         v.setText(value); v.setTextSize(size); v.setTextColor(color);
+-        v.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
++        v.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+         v.setIncludeFontPadding(false);
+         v.setLineSpacing(dp(2), 1f);
+         return v;
+     }
+     private EditText field(String hint) {
+         EditText e = new EditText(activity);
+-        e.setSingleLine(true); e.setTextSize(14); e.setTextColor(TEXT); e.setHintTextColor(MUTED);
+-        e.setHint(hint); e.setPadding(dp(14), dp(11), dp(14), dp(11));
+-        e.setBackground(round(SURFACE_2, 13, isDarkPalette() ? 0xFF48484A : 0xFFD2D2D7, 1));
++        e.setSingleLine(true); e.setTextColor(TEXT); e.setHintTextColor(MUTED);
++        e.setHint(hint); e.setPadding(dp(14), dp(12), dp(14), dp(12));
++        e.setTextSize(16);
++        e.setBackground(round(isDarkPalette() ? 0xFF2C2C2E : 0xFFEEEEF2, 12, 0, 0));
+         return e;
+     }
+     private CheckBox check(String label) {
+@@ -1353,17 +1460,17 @@ final class NativeUi {
+     }
+     private Button primary(String label) {
+         Button b = new Button(activity);
+-        b.setText(label); b.setAllCaps(false); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+-        b.setTextColor(Color.WHITE); b.setPadding(dp(17), dp(8), dp(17), dp(8));
+-        b.setBackground(round(CORAL, 14, 0, 0)); b.setMinHeight(dp(48));
++        b.setText(label); b.setAllCaps(false); b.setTextSize(17); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
++        b.setTextColor(Color.WHITE); b.setPadding(dp(17), dp(10), dp(17), dp(10));
++        b.setBackground(round(CORAL, 14, 0, 0)); b.setMinHeight(dp(50));
+         b.setElevation(0f); b.setStateListAnimator(null);
+         return b;
+     }
+     private Button pill(String label, boolean primary) {
+         Button b = new Button(activity);
+-        b.setText(label); b.setAllCaps(false); b.setTextSize(13); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+-        b.setTextColor(primary ? Color.WHITE : TEXT); b.setPadding(dp(13), dp(6), dp(13), dp(6));
+-        b.setBackground(round(primary ? CORAL : SURFACE_2, 13, isDarkPalette() ? 0xFF38383A : 0xFFE0E0E5, 1)); b.setMinHeight(dp(43));
++        b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
++        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8));
++        b.setBackground(round(primary ? CORAL : tint(BLUE, 0x24), 13, 0, 0)); b.setMinHeight(dp(44));
+         b.setElevation(0f); b.setStateListAnimator(null);
+         return b;
+     }
+@@ -1377,7 +1484,7 @@ final class NativeUi {
+         GradientDrawable d = new GradientDrawable();
+         d.setColor(SURFACE);
+         d.setCornerRadius(dp(24));
+-        d.setStroke(dp(1), isDarkPalette() ? 0xFF38383A : 0xFFE2E2E7);
++        if (!isDarkPalette()) d.setStroke(dp(1), 0xFFE2E2E7);
+         return d;
+     }
+     private void addTop(LinearLayout parent, View child, int margin) {
+diff --git a/app/src/main/java/unknown/none/nx2android/ProotService.java b/app/src/main/java/unknown/none/nx2android/ProotService.java
+index 2f48773..6fae693 100644
+--- a/app/src/main/java/unknown/none/nx2android/ProotService.java
++++ b/app/src/main/java/unknown/none/nx2android/ProotService.java
+@@ -75,14 +75,19 @@ public class ProotService extends Service {
+     private Notification notification(String text) {
+         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+         nm.createNotificationChannel(new NotificationChannel("nx2a", "nx2android", NotificationManager.IMPORTANCE_LOW));
+-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
++        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
+         return new Notification.Builder(this, "nx2a").setContentTitle("nx2android").setContentText(text)
+                 .setSmallIcon(R.drawable.ic_stat_nx2a).setColor(0xFF2E2BD9).setContentIntent(pi).setOngoing(true).build();
+     }
+ 
++    private String lastShown = "";
++
+     /** Updates the ongoing notification (pct below 0 = no bar). */
+     private void show(String text, int pct) {
+-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
++        String key = text + "|" + pct;
++        if (key.equals(lastShown)) return;        // do not repost an unchanged notification every poll
++        lastShown = key;
++        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
+         Notification.Builder b = new Notification.Builder(this, "nx2a").setContentTitle("nx2android").setContentText(text)
+                 .setSmallIcon(R.drawable.ic_stat_nx2a).setColor(0xFF2E2BD9).setContentIntent(pi).setOngoing(true);
+         if (pct >= 0) b.setProgress(100, pct, false);
+@@ -92,7 +97,7 @@ public class ProotService extends Service {
+     private void notifyDone(String text) {
+         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+         nm.createNotificationChannel(new NotificationChannel("nx2a_done", "Finished tasks", NotificationManager.IMPORTANCE_DEFAULT));
+-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
++        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
+         nm.notify(2, new Notification.Builder(this, "nx2a_done").setContentTitle("nx2android").setContentText(text)
+                 .setSmallIcon(R.drawable.ic_stat_nx2a).setContentIntent(pi).setAutoCancel(true).build());
+     }
