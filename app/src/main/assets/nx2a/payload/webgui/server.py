@@ -175,6 +175,7 @@ def adb_ready():
 
 def start_job(argv, kind='', options=None):
     """Returns at once: the preparation (porter sources, ready-made .NET tools: downloads that can take minutes) runs in the job's own thread, so the screen never waits on it."""
+    command = list(argv)  # Capture the command before entering the worker closure.
     with LOCK:
         if not JOB['done']: return False
         CANCEL.clear()
@@ -198,15 +199,17 @@ def start_job(argv, kind='', options=None):
                 job_log('Preparing ready-made .NET tools...'); tool_env = need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
             if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
             if not REPO.is_dir() or not (REPO / 'porter' / 'cli.py').is_file(): raise RuntimeError(f'porter directory is missing or incomplete: {REPO}. The build was not started.')
+            command_to_run = list(command)
             if kind == 'port':
-                argv = list(argv)
-                argv[4] = stage_folder(argv[4])
-                if '--vulkan-driver' in argv:
-                    driver_index = argv.index('--vulkan-driver')
-                    if driver_index + 1 < len(argv): argv[driver_index + 1] = stage_driver(argv[driver_index + 1])
+                if len(command_to_run) <= 4:
+                    raise RuntimeError('Invalid porter command: the output folder argument is missing.')
+                command_to_run[4] = stage_folder(command_to_run[4])
+                if '--vulkan-driver' in command_to_run:
+                    driver_index = command_to_run.index('--vulkan-driver')
+                    if driver_index + 1 < len(command_to_run): command_to_run[driver_index + 1] = stage_driver(command_to_run[driver_index + 1])
             job_log('Starting the porter process...')
             if CANCEL.is_set(): raise RuntimeError('Task cancelled before the porter process started.')
-            p = subprocess.Popen(argv, cwd=REPO, env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
+            p = subprocess.Popen(command_to_run, cwd=REPO, env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
         except Exception as e:
             with LOCK:
                 JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['starting'] = False; JOB['done'] = True
