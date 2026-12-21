@@ -75,14 +75,19 @@ public class ProotService extends Service {
     private Notification notification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("nx2a", "nx2android", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, "nx2a").setContentTitle("nx2android").setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_nx2a).setColor(0xFF2E2BD9).setContentIntent(pi).setOngoing(true).build();
     }
 
+    private String lastShown = "";
+
     /** Updates the ongoing notification (pct below 0 = no bar). */
     private void show(String text, int pct) {
-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        String key = text + "|" + pct;
+        if (key.equals(lastShown)) return;        // do not repost an unchanged notification every poll
+        lastShown = key;
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(this, "nx2a").setContentTitle("nx2android").setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_nx2a).setColor(0xFF2E2BD9).setContentIntent(pi).setOngoing(true);
         if (pct >= 0) b.setProgress(100, pct, false);
@@ -92,7 +97,7 @@ public class ProotService extends Service {
     private void notifyDone(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("nx2a_done", "Finished tasks", NotificationManager.IMPORTANCE_DEFAULT));
-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(2, new Notification.Builder(this, "nx2a_done").setContentTitle("nx2android").setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_nx2a).setContentIntent(pi).setAutoCancel(true).build());
     }
