@@ -931,11 +931,34 @@ final class NativeUi {
     }
 
     private void showSettings() {
+        Dialog dialog = new Dialog(activity);
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(17), dp(20), dp(16));
+        panel.setBackground(round(SURFACE, 24, isDarkPalette() ? 0xFF3A3A3C : 0xFFE5E5EA, 1));
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("Settings", 22, TEXT, true);
+        title.setLetterSpacing(-.035f);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView close = text("Done", 15, BLUE, true);
+        close.setGravity(Gravity.CENTER);
+        close.setPadding(dp(10), dp(8), dp(2), dp(8));
+        close.setOnClickListener(v -> dialog.dismiss());
+        header.addView(close);
+        panel.addView(header);
+
         ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(20), dp(14), dp(20), dp(18));
+        body.setPadding(0, dp(4), 0, dp(10));
         scroll.addView(body);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, -2);
+        scrollLp.topMargin = dp(4);
+        panel.addView(scroll, scrollLp);
 
         sectionTitle(body, "Appearance");
         addSettingText(body, "Theme", "Choose how nx2android looks.");
@@ -952,7 +975,7 @@ final class NativeUi {
             compactMode = value; savePreference("compact", value); toast("Compact layout applies to newly opened screens.");
         });
         addSwitch(body, "Reduce motion", reduceMotion, value -> {
-            reduceMotion = value; savePreference("reduce_motion", value);
+            reduceMotion = value; savePreference("reduce_motion", value); updateNav();
         });
         addSwitch(body, "Haptic feedback", hapticsEnabled, value -> {
             hapticsEnabled = value; savePreference("haptics", value);
@@ -998,14 +1021,26 @@ final class NativeUi {
                 .setTitle("Reset appearance?")
                 .setMessage("Theme, accent and interface preferences return to defaults. Porting settings stay unchanged.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Reset", (dialog, which) -> {
+                .setPositiveButton("Reset", (d, which) -> {
                     preferences.edit().remove("theme").remove("accent").remove("compact").remove("reduce_motion").remove("haptics").apply();
                     themeMode = "system"; accentName = "blue"; compactMode = false; reduceMotion = false; hapticsEnabled = true;
                     applyAppearance(); toast("Appearance settings reset");
+                    dialog.dismiss();
                 }).show());
 
-        new android.app.AlertDialog.Builder(activity, isDarkPalette() ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("Settings").setView(scroll).setPositiveButton("Done", null).show();
+        dialog.setContentView(panel);
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams params = window.getAttributes();
+            params.width = Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(28), dp(520));
+            params.height = (int)(activity.getResources().getDisplayMetrics().heightPixels * .82f);
+            params.gravity = Gravity.CENTER;
+            params.dimAmount = .38f;
+            window.setAttributes(params);
+        }
     }
 
     private interface SettingChanged { void changed(String value); }
@@ -1024,40 +1059,51 @@ final class NativeUi {
     private void addChoiceRow(LinearLayout parent, String[] labels, String[] values, String selected, SettingChanged callback) {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setBackground(round(SURFACE_2, 13, isDarkPalette() ? 0x55777780 : 0xFFE0E0E5, 1));
-        Button[] buttons = new Button[values.length];
+        row.setPadding(dp(3), dp(3), dp(3), dp(3));
+        row.setBackground(round(SURFACE_2, 13, isDarkPalette() ? 0xFF48484A : 0xFFE0E0E5, 1));
+        TextView[] choices = new TextView[values.length];
         String[] activeValue = { selected };
-        for (int i=0;i<labels.length;i++) {
+        for (int i = 0; i < labels.length; i++) {
             final String value = values[i];
-            Button button = new Button(activity);
-            buttons[i] = button;
-            button.setText(labels[i]); button.setAllCaps(false); button.setTextSize(11);
-            button.setPadding(dp(3), 0, dp(3), 0);
-            button.setMinHeight(dp(40));
-            button.setOnClickListener(v -> {
+            TextView choice = text(labels[i], 11, TEXT, true);
+            choices[i] = choice;
+            choice.setGravity(Gravity.CENTER);
+            choice.setPadding(dp(2), dp(8), dp(2), dp(8));
+            choice.setOnClickListener(v -> {
                 activeValue[0] = value;
                 callback.changed(value);
-                for (int j=0;j<buttons.length;j++) {
+                for (int j = 0; j < choices.length; j++) {
                     boolean active = values[j].equals(activeValue[0]);
-                    buttons[j].setTextColor(active ? Color.WHITE : TEXT);
-                    buttons[j].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
+                    choices[j].setTextColor(active ? Color.WHITE : TEXT);
+                    choices[j].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
                 }
             });
-            row.addView(button, new LinearLayout.LayoutParams(0, dp(42), 1));
+            row.addView(choice, new LinearLayout.LayoutParams(0, dp(38), 1));
         }
-        for (int i=0;i<buttons.length;i++) {
+        for (int i = 0; i < choices.length; i++) {
             boolean active = values[i].equals(activeValue[0]);
-            buttons[i].setTextColor(active ? Color.WHITE : TEXT);
-            buttons[i].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
+            choices[i].setTextColor(active ? Color.WHITE : TEXT);
+            choices[i].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
         }
         addTop(parent, row, 7);
     }
 
     private void addSwitch(LinearLayout parent, String label, boolean checked, ToggleChanged callback) {
-        CheckBox box = check(label);
-        box.setChecked(checked);
-        box.setOnCheckedChangeListener((button, value) -> callback.changed(value));
-        addTop(parent, box, 5);
+        android.widget.Switch toggle = new android.widget.Switch(activity);
+        toggle.setText(label);
+        toggle.setTextColor(TEXT);
+        toggle.setTextSize(14);
+        toggle.setShowText(false);
+        toggle.setChecked(checked);
+        toggle.setPadding(0, dp(5), 0, dp(5));
+        toggle.setThumbTintList(new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{Color.WHITE, isDarkPalette() ? 0xFFB8B8BD : 0xFFF2F2F7}));
+        toggle.setTrackTintList(new android.content.res.ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{BLUE, isDarkPalette() ? 0xFF555559 : 0xFFD1D1D6}));
+        toggle.setOnCheckedChangeListener((button, value) -> callback.changed(value));
+        addTop(parent, toggle, 5);
     }
 
     private String shizukuStatus() {
