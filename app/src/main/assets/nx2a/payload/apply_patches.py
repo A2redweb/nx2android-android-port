@@ -492,6 +492,5 @@ patch('in-game pause menu appearance', 'nxnative/dm/android/gfx_vk_present.c', '
 ("""cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_WHITE);""",
  """cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_TEXT);"""),
 ])
-])
 
 sys.exit(1 if failed else 0)
