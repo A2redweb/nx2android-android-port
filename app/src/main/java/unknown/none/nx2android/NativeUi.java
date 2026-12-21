@@ -1548,20 +1548,39 @@ final class NativeUi {
         c.setPadding(0, dp(5), 0, dp(5));
         return c;
     }
+    private void addButtonFeedback(Button button, int fill, int radius) {
+        GradientDrawable content = round(fill, radius, 0, 0);
+        GradientDrawable mask = round(Color.WHITE, radius, 0, 0);
+        android.content.res.ColorStateList rippleColor = android.content.res.ColorStateList.valueOf(tint(Color.WHITE, 0x38));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(rippleColor, content, mask));
+        button.setOnTouchListener((view, event) -> {
+            if (reduceMotion || !view.isEnabled()) return false;
+            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                view.animate().cancel();
+                view.animate().scaleX(.965f).scaleY(.965f).setDuration(90)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+            } else if (event.getAction() == android.view.MotionEvent.ACTION_UP || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                view.animate().cancel();
+                view.animate().scaleX(1f).scaleY(1f).setDuration(180)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f)).start();
+            }
+            return false;
+        });
+    }
     private Button primary(String label) {
         Button b = new Button(activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(17); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setTextColor(Color.WHITE); b.setPadding(dp(17), dp(10), dp(17), dp(10));
-        b.setBackground(round(CORAL, 14, 0, 0)); b.setMinHeight(dp(50));
-        b.setElevation(0f); b.setStateListAnimator(null);
+        b.setMinHeight(dp(50)); b.setElevation(0f); b.setStateListAnimator(null);
+        addButtonFeedback(b, CORAL, 14);
         return b;
     }
     private Button pill(String label, boolean primary) {
         Button b = new Button(activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8));
-        b.setBackground(round(primary ? CORAL : tint(BLUE, 0x24), 13, 0, 0)); b.setMinHeight(dp(44));
+        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(44));
         b.setElevation(0f); b.setStateListAnimator(null);
+        addButtonFeedback(b, primary ? CORAL : tint(BLUE, 0x24), 13);
         return b;
     }
     private GradientDrawable round(int color, int radius, int stroke, int strokeDp) {
