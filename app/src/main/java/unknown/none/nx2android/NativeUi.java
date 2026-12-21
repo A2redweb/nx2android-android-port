@@ -72,6 +72,8 @@ final class NativeUi {
     private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
     private boolean polling;
+    private boolean setupComplete;
+    private Button setupEntry;
     private int since;
     private String lastBuildOutput = "";
     private String apkPath = "", dataPath = "", dataPackage = "";
@@ -84,6 +86,7 @@ final class NativeUi {
         compactMode = preferences.getBoolean("compact", false);
         reduceMotion = preferences.getBoolean("reduce_motion", false);
         hapticsEnabled = preferences.getBoolean("haptics", true);
+        setupComplete = preferences.getBoolean("setup_complete", false);
         resolvePalette();
     }
 
@@ -195,7 +198,6 @@ final class NativeUi {
         nav.setElevation(0f);
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
         addNav("home", "Home");
-        addNav("setup", "Setup");
         addNav("port", "Port");
         addNav("activity", "Activity");
         addNav("device", "Device");
@@ -444,9 +446,10 @@ final class NativeUi {
         status.addView(text("Build environment", 17, TEXT, true));
         healthText = text("Checking your setup…", 13, MUTED, false);
         addTop(status, healthText, 7);
-        Button setup = pill("View setup", false);
-        addTop(status, setup, 13);
-        setup.setOnClickListener(v -> showPage("setup"));
+        setupEntry = pill("Finish setup", false);
+        addTop(status, setupEntry, 13);
+        setupEntry.setVisibility(setupComplete ? View.GONE : View.VISIBLE);
+        setupEntry.setOnClickListener(v -> showPage("setup"));
         pageHost.addView(status);
 
         LinearLayout outputs = card();
@@ -810,7 +813,13 @@ final class NativeUi {
                         .append(c.optString("detail")).append("\n\n");
             }
             int pct = checks.length() == 0 ? 0 : (int)(1000L * good / checks.length());
-            String state = missing == 0 ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
+            boolean complete = checks.length() > 0 && missing == 0;
+            if (complete != setupComplete) {
+                setupComplete = complete;
+                savePreference("setup_complete", complete);
+            }
+            if (setupEntry != null) setupEntry.setVisibility(complete ? View.GONE : View.VISIBLE);
+            String state = complete ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
             String summary = good + " of " + checks.length() + " checks passing";
             if (healthText != null) healthText.setText(state + "\n" + summary);
             if (setupSummary != null) setupSummary.setText(state + "\n" + summary + (missing == 0 ? "\nYou can start porting. Setup stays available whenever you need it." : "\nInstall or repair the missing components below."));
@@ -1097,6 +1106,12 @@ final class NativeUi {
         addSwitch(body, "Haptic feedback", hapticsEnabled, value -> {
             hapticsEnabled = value; savePreference("haptics", value);
         });
+
+        sectionTitle(body, "Environment");
+        addSettingText(body, "Build environment", "Review dependencies, update the porter, manage storage, and edit game paths.");
+        Button environment = pill("Open environment setup", false);
+        addTop(body, environment, 8);
+        environment.setOnClickListener(v -> { dialog.dismiss(); showPage("setup"); });
 
         sectionTitle(body, "Porting defaults");
         addSettingText(body, "Build preferences", "Set defaults for new ports.");
