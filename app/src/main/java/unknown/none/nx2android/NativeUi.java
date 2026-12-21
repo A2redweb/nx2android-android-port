@@ -148,9 +148,8 @@ final class NativeUi {
             TextView v = (TextView) nav.getChildAt(i);
             boolean selected = page.equals(v.getTag());
             v.setTextColor(selected ? TEXT : MUTED);
-            v.setBackground(round(selected ? 0x553E91C9 : Color.TRANSPARENT, 16, selected ? 0x665BADE0 : 0, 1));
-            v.setScaleX(selected ? 1f : .98f);
-            v.setScaleY(selected ? 1f : .98f);
+            v.setBackground(round(selected ? 0xFFE5F1FF : Color.TRANSPARENT, 16, selected ? 0x00FFFFFF : 0, 1));
+            v.animate().scaleX(selected ? 1f : .985f).scaleY(selected ? 1f : .985f).setDuration(210).setInterpolator(new android.view.animation.OvershootInterpolator(0.7f)).start();
         }
     }
 
@@ -178,6 +177,9 @@ final class NativeUi {
         } else if ("port".equals(id)) {
             pageTitle.setText("Create a port");
             pageSubtitle.setText("Turn a supported Switch game into an Android app.");
+        } else if ("device".equals(id)) {
+            pageTitle.setText("Device");
+            pageSubtitle.setText("Wireless debugging and Android data transfer.");
         } else {
             pageTitle.setText("Activity");
             pageSubtitle.setText("Build progress, logs, and completed files.");
