@@ -202,7 +202,52 @@ final class NativeUi {
         showPage("home");
         refreshHome();
         startPolling();
+        showStartupAnimation();
         return root;
+    }
+
+    private void showStartupAnimation() {
+        if (root == null) return;
+        FrameLayout splash = new FrameLayout(activity);
+        splash.setBackgroundColor(BG);
+        LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams contentLp = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
+        splash.addView(content, contentLp);
+
+        TextView mark = text("nx", 42, Color.WHITE, true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(round(BLUE, 24, 0, 0));
+        LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(dp(88), dp(88));
+        content.addView(mark, markLp);
+
+        TextView name = text("nx2android", 24, TEXT, true);
+        name.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-2, -2);
+        nameLp.topMargin = dp(19);
+        content.addView(name, nameLp);
+        TextView caption = text("YOUR GAMES, READY FOR ANDROID", 10, MUTED, true);
+        caption.setLetterSpacing(.13f);
+        caption.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams captionLp = new LinearLayout.LayoutParams(-2, -2);
+        captionLp.topMargin = dp(7);
+        content.addView(caption, captionLp);
+
+        root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+        if (reduceMotion) {
+            root.removeView(splash);
+            return;
+        }
+        splash.setAlpha(1f);
+        content.setAlpha(0f);
+        content.setScaleX(.94f);
+        content.setScaleY(.94f);
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        main.postDelayed(() -> splash.animate().alpha(0f).setDuration(260)
+                .setInterpolator(new android.view.animation.AccelerateInterpolator())
+                .withEndAction(() -> { if (splash.getParent() == root) root.removeView(splash); }).start(), 650);
     }
 
     private void addNav(String id, String label) {
