@@ -49,7 +49,9 @@ OTA = Path(os.environ.get('NX2A_OTA', '/root/ota'))
 STATUS = Path(os.environ.get('NX2A_STATUS', '/root/patch_status.txt'))
 DEFAULT_OUT = '/sdcard/Switch/Ports'
 GAME_EXT = ('.nsp', '.xci', '.nsz', '.xcz')
-JOB = {'p': None, 'lines': [], 'done': True, 'code': None, 'kind': '', 'stage': '', 'frac': None, 'seq': 0}
+JOB = {'p': None, 'lines': [], 'done': True, 'code': None, 'kind': '', 'stage': '', 'frac': None, 'seq': 0, 'started_at': 0.0}
+PORTER_READY_SHA = ''
+PREBUILT_ENV_CACHE = {}
 LOCK = threading.Lock()
 CANCEL = threading.Event()
 
@@ -123,9 +125,15 @@ def check_update():
 
 
 def sync_porter(force=False):
-    """Serialize porter updates so startup, jobs and maintenance cannot replace the tree concurrently."""
+    """Serialize porter updates and remember the validated local tree for fast subsequent builds."""
+    global PORTER_READY_SHA
     with PORTER_LOCK:
-        return porter_sync.sync(force=force)
+        ok, msg = porter_sync.sync(force=force)
+        if ok and porter_sync.complete():
+            PORTER_READY_SHA = porter_sync.commit()
+        else:
+            PORTER_READY_SHA = ''
+        return ok, msg
 
 
 def auto_porter():
@@ -139,20 +147,25 @@ def auto_porter():
 
 
 def need_prebuilt(log=print):
-    """Ensure the phone-compatible tools are active and return their environment without re-hashing the porter tree."""
+    """Reuse the already validated phone-compatible .NET tool paths for this porter revision."""
+    global PREBUILT_ENV_CACHE
     try:
         with PREBUILT_LOCK:
+            sha = porter_sync.commit()
+            cached = PREBUILT_ENV_CACHE.get(sha)
+            if cached and Path(cached.get('NX2A_PREBUILT', '')).is_dir() and Path(cached.get('NX2A_PREBUILT_DOTNET', '')).is_file():
+                return dict(cached)
             active = prebuilt.active()
             if not active:
                 log('checking and installing ready-made .NET tools...')
-                report = prebuilt.install()
-                for line in report: log(line)
+                for line in prebuilt.install(): log(line)
                 active = prebuilt.active()
-            else:
-                log('ready-made .NET tools are already active')
             if not active:
+                PREBUILT_ENV_CACHE.pop(sha, None)
                 return {}
-            return {'NX2A_PREBUILT': active['dir'], 'NX2A_PREBUILT_DOTNET': active['wrapper']}
+            env = {'NX2A_PREBUILT': active['dir'], 'NX2A_PREBUILT_DOTNET': active['wrapper']}
+            PREBUILT_ENV_CACHE = {sha: env}
+            return dict(env)
     except Exception as e:
         log(f'prebuilt tools failed: {e}')
         return {}
@@ -162,18 +175,23 @@ def need_dotnet(log=print):
     return need_prebuilt(log)   # reuse the validated tool paths; do not hash the full porter source tree again
 
 def need_porter(log=print):
+    global PORTER_READY_SHA
     try:
-        # Always validate the patch set, even when the directory exists. A folder
-        # left by an interrupted update is not necessarily a usable porter.
         with PORTER_LOCK:
+            current = porter_sync.commit()
+            if PORTER_READY_SHA and current == PORTER_READY_SHA and porter_sync.complete() and (REPO / 'porter' / 'cli.py').is_file():
+                return True
             log('checking porter sources...')
             ok, msg = porter_sync.sync(log=log)
             log(msg)
             if not ok or not porter_sync.complete() or not (REPO / 'porter' / 'cli.py').is_file():
+                PORTER_READY_SHA = ''
                 log('porter is unavailable. Build startup has been stopped; no process will be launched.')
                 return False
+            PORTER_READY_SHA = porter_sync.commit()
             return True
     except Exception as e:
+        PORTER_READY_SHA = ''
         log('porter sync failed: ' + str(e))
         return False
 
@@ -224,7 +242,7 @@ def start_job(argv, kind='', options=None):
         if not JOB['done']: return False
         CANCEL.clear()
         opts = options or {}
-        JOB.update(p=None, lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True, keep=bool(opts.get('keep_work')), fps60=bool(opts.get('fps60')))
+        JOB.update(p=None, lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True, started_at=time.time(), keep=bool(opts.get('keep_work')), fps60=bool(opts.get('fps60')))
 
     def job_log(message):
         line = str(message)
@@ -672,7 +690,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
         if u.path == '/api/outputs': return self.j(recent_outputs())
-        if u.path == '/api/summary': return self.j({'running': not JOB['done'], 'kind': JOB['kind'], 'stage': JOB['stage'], 'frac': JOB['frac'], 'code': JOB['code'], 'seq': JOB['seq']})
+        if u.path == '/api/summary': return self.j({'running': not JOB['done'], 'kind': JOB['kind'], 'stage': JOB['stage'], 'frac': JOB['frac'], 'code': JOB['code'], 'seq': JOB['seq'], 'started_at': JOB.get('started_at', 0)})
         if u.path == '/api/job':
             since = int(q.get('since', ['0'])[0])
             return self.j({'lines': JOB['lines'][since:], 'next': len(JOB['lines']), 'done': JOB['done'], 'code': JOB['code']})
