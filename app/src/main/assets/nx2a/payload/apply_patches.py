@@ -462,4 +462,36 @@ optional_patch('data pack file progress (pinned)', 'porter/datapack.py', 'NX2A_P
 """),
 ])
 
+# 5n. Give the in-game pause/settings panel a restrained iOS-style light surface:
+# system blue selection, readable dark type, quiet separators, and clear inactive controls.
+patch('in-game pause menu appearance', 'nxnative/dm/android/gfx_vk_present.c', 'NX2A_APPLE_PAUSE_UI', [
+("""static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_ACCENT[4] = {255, 60, 142, 255};""",
+ """static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_TEXT[4] = {29, 29, 31, 255}, C_ACCENT[4] = {0, 122, 255, 255};  // NX2A_APPLE_PAUSE_UI"""),
+("""static const uint8_t bg[4] = {14, 14, 20, 236}, field[4] = {255, 255, 255, 30}, key[4] = {255, 255, 255, 26}, dim[4] = {200, 200, 210, 255};""",
+ """static const uint8_t bg[4] = {248, 248, 250, 250}, field[4] = {255, 255, 255, 255}, key[4] = {242, 242, 247, 255}, dim[4] = {110, 110, 115, 255};"""),
+("""cv_text(cv, (W - cv_text_w(title, ts)) / 2, H * 0.07f, title, ts, C_WHITE);""",
+ """cv_text(cv, (W - cv_text_w(title, ts)) / 2, H * 0.07f, title, ts, C_TEXT);"""),
+("""cv_text(cv, 2 * pad, H * 0.205f, s, xs, C_WHITE);""",
+ """cv_text(cv, 2 * pad, H * 0.205f, s, xs, C_TEXT);"""),
+("""i == OVK_OK && i != sel ? C_ACCENT : C_WHITE""",
+ """i == sel ? C_WHITE : C_TEXT"""),
+("""static const uint8_t C_BG[4] = {14, 14, 20, 236}, C_LINE[4] = {255, 255, 255, 40}, C_HI[4] = {255, 255, 255, 34}, C_DIM[4] = {200, 200, 210, 255}, C_OFF[4] = {80, 80, 92, 255},
+                     C_KNOB_OFF[4] = {215, 215, 222, 255};""",
+ """static const uint8_t C_BG[4] = {248, 248, 250, 250}, C_LINE[4] = {60, 60, 67, 30}, C_HI[4] = {0, 122, 255, 24}, C_DIM[4] = {110, 110, 115, 255}, C_OFF[4] = {232, 232, 237, 255},
+                     C_KNOB_OFF[4] = {255, 255, 255, 255};"""),
+("""static const uint8_t face[4] = {255, 255, 255, 30}, rim[4] = {255, 255, 255, 90};""",
+ """static const uint8_t face[4] = {242, 242, 247, 255}, rim[4] = {210, 210, 215, 255};"""),
+("""cv_text(cv, b[0] + (b[2] - cv_text_w(l, s)) / 2, b[1] + b[3] / 2, l, s, C_WHITE);""",
+ """cv_text(cv, b[0] + (b[2] - cv_text_w(l, s)) / 2, b[1] + b[3] / 2, l, s, fill || held ? C_WHITE : C_TEXT);"""),
+("""cv_text(cv, r[0] + rh * 0.15f, cy, OVM_LABELS[it], is, row == sel ? C_WHITE : C_DIM);""",
+ """cv_text(cv, r[0] + rh * 0.15f, cy, OVM_LABELS[it], is, row == sel ? C_TEXT : C_DIM);"""),
+("""cv_text(cv, x1 - cv_text_w(v, is), cy, v, is, C_WHITE);""",
+ """cv_text(cv, x1 - cv_text_w(v, is), cy, v, is, C_TEXT);"""),
+("""x == OVX_FAILED ? C_ACCENT : C_WHITE""",
+ """x == OVX_FAILED ? C_ACCENT : C_TEXT"""),
+("""cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_WHITE);""",
+ """cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_TEXT);"""),
+])
+])
+
 sys.exit(1 if failed else 0)
