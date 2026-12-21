@@ -198,6 +198,7 @@ final class NativeUi {
         nav.setElevation(0f);
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
         addNav("home", "Home");
+        addNav("setup", "Setup");
         addNav("port", "Port");
         addNav("activity", "Activity");
         addNav("device", "Device");
