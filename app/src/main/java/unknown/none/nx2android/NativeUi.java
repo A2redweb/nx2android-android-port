@@ -42,14 +42,14 @@ import java.util.concurrent.Executors;
  * no web content is rendered in the user interface.
  */
 final class NativeUi {
-    private static final int BG = Color.rgb(11, 15, 22);
-    private static final int SURFACE = Color.rgb(24, 31, 42);
-    private static final int SURFACE_2 = Color.rgb(32, 42, 56);
-    private static final int TEXT = Color.rgb(246, 248, 252);
-    private static final int MUTED = Color.rgb(157, 170, 187);
-    private static final int BLUE = Color.rgb(72, 164, 226);
-    private static final int CORAL = Color.rgb(255, 105, 120);
-    private static final int GREEN = Color.rgb(91, 211, 160);
+    private static final int BG = Color.rgb(245, 245, 247);
+    private static final int SURFACE = Color.rgb(255, 255, 255);
+    private static final int SURFACE_2 = Color.rgb(242, 242, 247);
+    private static final int TEXT = Color.rgb(29, 29, 31);
+    private static final int MUTED = Color.rgb(110, 110, 115);
+    private static final int BLUE = Color.rgb(0, 122, 255);
+    private static final int CORAL = Color.rgb(0, 122, 255);
+    private static final int GREEN = Color.rgb(36, 138, 61);
     private final MainActivity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3);
@@ -72,7 +72,7 @@ final class NativeUi {
 
     View create() {
         root = new FrameLayout(activity);
-        root.setBackgroundColor(BG);
+        root.setBackgroundColor(BG);\n        Window window = activity.getWindow();\n        window.setStatusBarColor(BG); window.setNavigationBarColor(BG);\n        if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell = new LinearLayout(activity);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(20), dp(12), dp(20), dp(10));
@@ -595,7 +595,7 @@ final class NativeUi {
         LinearLayout v = new LinearLayout(activity);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setPadding(dp(19), dp(18), dp(19), dp(18));
-        v.setBackground(round(SURFACE, 23, 0xFF344252, 1));
+        v.setBackground(round(SURFACE, 23, 0xFFE5E5EA, 1));
         v.setElevation(dp(2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(13);
@@ -614,7 +614,7 @@ final class NativeUi {
         EditText e = new EditText(activity);
         e.setSingleLine(true); e.setTextSize(14); e.setTextColor(TEXT); e.setHintTextColor(MUTED);
         e.setHint(hint); e.setPadding(dp(14), dp(11), dp(14), dp(11));
-        e.setBackground(round(0xFF101722, 13, 0xFF3A4A5C, 1));
+        e.setBackground(round(0xFFF2F2F7, 13, 0xFFD2D2D7, 1));
         return e;
     }
     private CheckBox check(String label) {
@@ -635,7 +635,7 @@ final class NativeUi {
         Button b = new Button(activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(13); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setTextColor(primary ? Color.WHITE : TEXT); b.setPadding(dp(13), dp(6), dp(13), dp(6));
-        b.setBackground(round(primary ? CORAL : SURFACE_2, 13, 0xFF46576B, 1)); b.setMinHeight(dp(43));
+        b.setBackground(round(primary ? CORAL : SURFACE_2, 13, 0xFFE0E0E5, 1)); b.setMinHeight(dp(43));
         return b;
     }
     private GradientDrawable round(int color, int radius, int stroke, int strokeDp) {
