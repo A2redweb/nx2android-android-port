@@ -611,9 +611,16 @@ class H(BaseHTTPRequestHandler):
             except OSError: pat = ''
             return self.j({'version': VERSION, 'ota': ver(OTA), 'update_ready': ver(OTA) > int(VERSION or 0), 'patches': pat, 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit(), 'porter_mode': porter_sync.mode(), 'porter_good': str(porter_sync._payload().get('porter_good') or '')[:9], 'update_msg': UPD['msg']})
         if u.path == '/api/doctor':
-            out, err, code = porter('doctor', '--json')
-            try: return self.j({'checks': json.loads(out)})
-            except ValueError: return self.j({'error': (err or out)[-600:]})
+            try:
+                out, err, code = porter('doctor', '--json', timeout=45)
+                try:
+                    return self.j({'checks': json.loads(out)})
+                except ValueError:
+                    return self.j({'error': (err or out or f'Environment check exited with code {code}.')[-600:]})
+            except subprocess.TimeoutExpired:
+                return self.j({'error': 'Environment check timed out after 45 seconds. Check that porter setup has finished, then retry.'}, 504)
+            except (OSError, RuntimeError) as e:
+                return self.j({'error': f'Environment check could not run: {e}'}, 503)
         if u.path == '/api/config': return self.j(cfg())
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
