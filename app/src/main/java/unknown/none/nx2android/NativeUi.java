@@ -55,6 +55,9 @@ final class NativeUi {
     private FrameLayout root;
     private LinearLayout pageHost;
     private LinearLayout nav;
+    private FrameLayout navContainer;
+    private View navIndicator;
+    private boolean navIndicatorInitialized;
     private TextView pageTitle;
     private TextView pageSubtitle;
     private String page = "home";
@@ -164,14 +167,26 @@ final class NativeUi {
         scrollLp.topMargin = dp(2);
         shell.addView(scroller, scrollLp);
 
+        navContainer = new FrameLayout(activity);
+        navContainer.setBackground(dockBackground());
+        navContainer.setClipChildren(false);
+        navContainer.setClipToPadding(false);
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        navLp.setMargins(dp(22), 0, dp(22), dp(18));
+        root.addView(navContainer, navLp);
+
+        navIndicator = new View(activity);
+        navIndicator.setBackground(round(BLUE, 16, 0, 0));
+        navIndicator.setElevation(0f);
+        FrameLayout.LayoutParams indicatorLp = new FrameLayout.LayoutParams(0, dp(48), Gravity.START | Gravity.CENTER_VERTICAL);
+        navContainer.addView(navIndicator, indicatorLp);
+
         nav = new LinearLayout(activity);
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(7), dp(7), dp(7), dp(7));
-        nav.setBackground(dockBackground());
+        nav.setBackgroundColor(Color.TRANSPARENT);
         nav.setElevation(0f);
-        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        navLp.setMargins(dp(22), 0, dp(22), dp(18));
-        root.addView(nav, navLp);
+        navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
         addNav("home", "Home");
         addNav("setup", "Setup");
         addNav("port", "Port");
@@ -220,7 +235,7 @@ final class NativeUi {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean selected;
         NavIcon(String kind) { super(activity); this.kind = kind; }
-        void setSelected(boolean value) { selected = value; invalidate(); }
+        @Override public void setSelected(boolean value) { super.setSelected(value); selected = value; invalidate(); }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float scale = Math.min(getWidth(), getHeight()) / 26f;
@@ -272,8 +287,8 @@ final class NativeUi {
             NavIcon glyph = (NavIcon) item.getChildAt(0);
             TextView caption = (TextView) item.getChildAt(1);
             glyph.setSelected(selected);
-            caption.setTextColor(selected ? BLUE : MUTED);
-            item.setBackground(round(selected ? SURFACE_2 : Color.TRANSPARENT, 15, 0, 0));
+            caption.setTextColor(selected ? Color.WHITE : MUTED);
+            item.setBackgroundColor(Color.TRANSPARENT);
             glyph.animate().cancel();
             caption.animate().cancel();
             if (reduceMotion) {
@@ -286,6 +301,32 @@ final class NativeUi {
                 caption.animate().alpha(selected ? 1f : .68f).setDuration(200)
                         .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)).start();
             }
+        }
+        if (navIndicator != null && nav != null) {
+            nav.post(() -> {
+                if (nav.getChildCount() == 0 || nav.getWidth() == 0) return;
+                int index = 0;
+                for (int i = 0; i < nav.getChildCount(); i++) {
+                    if (page.equals(nav.getChildAt(i).getTag())) { index = i; break; }
+                }
+                float itemWidth = nav.getWidth() / (float) nav.getChildCount();
+                float target = nav.getPaddingLeft() + index * itemWidth + dp(4);
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navIndicator.getLayoutParams();
+                int width = Math.max(0, Math.round(itemWidth - dp(8)));
+                if (lp.width != width) { lp.width = width; navIndicator.setLayoutParams(lp); }
+                navIndicator.animate().cancel();
+                if (reduceMotion || !navIndicatorInitialized) {
+                    navIndicator.setTranslationX(target);
+                    navIndicatorInitialized = true;
+                } else {
+                    navIndicator.animate().translationX(target + (target >= navIndicator.getTranslationX() ? dp(3) : -dp(3)))
+                            .setDuration(330)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f))
+                            .withEndAction(() -> navIndicator.animate().translationX(target).setDuration(110)
+                                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start())
+                            .start();
+                }
+            });
         }
     }
 
@@ -740,8 +781,7 @@ final class NativeUi {
             });
         }
         if (portOutput != null) portOutput.setText(p.getString("port_output", preferences.getString("default_output", "")));
-        if (jobs != null && p.getString("jobs", null) == null) jobs.setText(preferences.getString("default_jobs", "2"));
-        if (jobs != null) jobs.setText(p.getString("jobs", "2"));
+        if (jobs != null) jobs.setText(p.getString("jobs", preferences.getString("default_jobs", "2")));
         if (vulkan != null) vulkan.setText(p.getString("vulkan", ""));
         if (touch != null) touch.setChecked(p.getBoolean("touch", true));
         if (fps60 != null) fps60.setChecked(p.getBoolean("fps60", false));
@@ -753,6 +793,21 @@ final class NativeUi {
         if (appName != null) appName.addTextChangedListener(watcher("app_name"));
         if (packageName != null) packageName.addTextChangedListener(watcher("package"));
         if (portOutput != null) portOutput.addTextChangedListener(watcher("port_output"));
+        if (jobs != null) jobs.addTextChangedListener(watcher("jobs"));
+        if (vulkan != null) vulkan.addTextChangedListener(watcher("vulkan"));
+        persistToggle(touch, "touch", true);
+        persistToggle(fps60, "fps60", false);
+        persistToggle(experimental, "experimental", false);
+        persistToggle(install, "install", false);
+        persistToggle(replaceSigner, "replace_signer", false);
+        persistToggle(keepWork, "keep_work", preferences.getBoolean("default_keep_work", false));
+    }
+
+    private void persistToggle(CheckBox box, String key, boolean fallback) {
+        if (box == null) return;
+        box.setOnCheckedChangeListener((button, checked) ->
+                activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE)
+                        .edit().putBoolean(key, checked).apply());
     }
 
     private android.text.TextWatcher watcher(String key) {
@@ -928,7 +983,7 @@ final class NativeUi {
     }
 
     private void addSettingText(LinearLayout parent, String title, String subtitle) {
-        addTop(parent, text(title + "\\n" + subtitle, 13, MUTED, false), 4);
+        addTop(parent, text(title + "\n" + subtitle, 13, MUTED, false), 4);
     }
 
     private void addChoiceRow(LinearLayout parent, String[] labels, String[] values, String selected, SettingChanged callback) {
