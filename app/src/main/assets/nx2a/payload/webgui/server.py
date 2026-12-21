@@ -68,25 +68,30 @@ PREBUILT_LOCK = threading.Lock()
 # is being synchronized. Run them in the background so the local HTTP request
 # never expires and the UI can poll for the result.
 DOCTOR_LOCK = threading.Lock()
-DOCTOR = {'running': False, 'result': None, 'started': 0.0}
+DOCTOR = {'running': False, 'result': None, 'started': 0.0, 'generation': 0}
 
 
-def run_doctor():
+def run_doctor(generation):
+    """Run the complete upstream 10-row doctor once; keep the result until explicitly refreshed."""
     try:
-        out, err, code = porter('doctor', '--json', timeout=45, sync=False)
+        out, err, code = porter('doctor', '--json', timeout=120, sync=False)
         try:
-            result = {'checks': json.loads(out)}
-        except ValueError:
-            result = {'error': (err or out or f'Environment check exited with code {code}.')[-600:]}
+            checks = json.loads(out)
+            if not isinstance(checks, list):
+                raise ValueError('doctor did not return a check list')
+            result = {'checks': checks, 'exit_code': code, 'checked_at': time.time()}
+        except ValueError as e:
+            result = {'error': f'Invalid environment-check response: {e}. ' + (err or out or '')[-500:]}
     except subprocess.TimeoutExpired:
-        result = {'error': 'Environment check exceeded its 5-minute safety limit. You can retry without blocking the app.'}
+        result = {'error': 'Environment check timed out after 120 seconds. Tap Re-check to try again.'}
     except (OSError, RuntimeError) as e:
         result = {'error': f'Environment check could not run: {e}'}
     except Exception as e:
         result = {'error': f'Unexpected environment check error: {e}'}
     with DOCTOR_LOCK:
-        DOCTOR['result'] = result
-        DOCTOR['running'] = False
+        if generation == DOCTOR['generation']:
+            DOCTOR['result'] = result
+            DOCTOR['running'] = False
 
 
 def cfg():
@@ -651,15 +656,18 @@ class H(BaseHTTPRequestHandler):
             return self.j({'version': VERSION, 'ota': ver(OTA), 'update_ready': ver(OTA) > int(VERSION or 0), 'patches': pat, 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit(), 'porter_mode': porter_sync.mode(), 'porter_good': str(porter_sync._payload().get('porter_good') or '')[:9], 'update_msg': UPD['msg']})
         if u.path == '/api/doctor':
             with DOCTOR_LOCK:
-                if DOCTOR['result'] is not None:
-                    result = DOCTOR['result']
+                refresh = q.get('refresh', ['0'])[0] == '1'
+                if refresh and not DOCTOR['running']:
+                    DOCTOR['generation'] += 1
                     DOCTOR['result'] = None
-                    return self.j(result)
-                if not DOCTOR['running']:
+                if DOCTOR['result'] is None and not DOCTOR['running']:
                     DOCTOR['running'] = True
                     DOCTOR['started'] = time.time()
-                    threading.Thread(target=run_doctor, name='nx2a-doctor', daemon=True).start()
-                return self.j({'pending': True, 'message': 'Checking the build environment in the background...'})
+                    generation = DOCTOR['generation']
+                    threading.Thread(target=run_doctor, args=(generation,), name='nx2a-doctor', daemon=True).start()
+                if DOCTOR['running']:
+                    return self.j({'pending': True, 'started': DOCTOR['started']})
+                return self.j(DOCTOR['result'] or {'error': 'Environment check returned no result. Tap Re-check to try again.'})
         if u.path == '/api/config': return self.j(cfg())
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
