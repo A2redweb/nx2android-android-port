@@ -44,7 +44,7 @@ import java.util.concurrent.Executors;
 final class NativeUi {
     private int BG, SURFACE, SURFACE_2, TEXT, MUTED, BLUE, CORAL, GREEN;
     private String themeMode = "system", accentName = "blue";
-    private boolean glassEnabled = true, compactMode = false, reduceMotion = false, hapticsEnabled = true;
+    private boolean compactMode = false, reduceMotion = false, hapticsEnabled = true;
     private android.content.SharedPreferences preferences;
     private final MainActivity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -70,7 +70,6 @@ final class NativeUi {
         preferences = activity.getSharedPreferences("nx2a_ui_preferences", Activity.MODE_PRIVATE);
         themeMode = preferences.getString("theme", "system");
         accentName = preferences.getString("accent", "blue");
-        glassEnabled = preferences.getBoolean("glass", true);
         compactMode = preferences.getBoolean("compact", false);
         reduceMotion = preferences.getBoolean("reduce_motion", false);
         hapticsEnabled = preferences.getBoolean("haptics", true);
@@ -164,8 +163,8 @@ final class NativeUi {
         nav = new LinearLayout(activity);
         nav.setGravity(Gravity.CENTER);
         nav.setPadding(dp(7), dp(7), dp(7), dp(7));
-        nav.setBackground(glassBackground());
-        nav.setElevation(dp(18));
+        nav.setBackground(dockBackground());
+        nav.setElevation(0f);
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         navLp.setMargins(dp(22), 0, dp(22), dp(18));
         root.addView(nav, navLp);
@@ -184,6 +183,7 @@ final class NativeUi {
         TextView item = text(label, 12, MUTED, true);
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(8), 0, dp(8), 0);
+        item.setStateListAnimator(null);
         item.setBackground(round(Color.TRANSPARENT, 18, 0, 0));
         item.setOnClickListener(v -> { if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); showPage(id); });
         nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
@@ -194,16 +194,24 @@ final class NativeUi {
         for (int i = 0; i < nav.getChildCount(); i++) {
             TextView v = (TextView) nav.getChildAt(i);
             boolean selected = page.equals(v.getTag());
-            v.setTextColor(selected ? TEXT : MUTED);
-            v.setBackground(round(selected ? 0xFFE5F1FF : Color.TRANSPARENT, 16, selected ? 0x00FFFFFF : 0, 1));
-            v.animate().scaleX(selected ? 1f : .985f).scaleY(selected ? 1f : .985f).setDuration(210).setInterpolator(new android.view.animation.OvershootInterpolator(0.7f)).start();
+            v.setTextColor(selected ? BLUE : MUTED);
+            v.setBackground(round(selected ? SURFACE_2 : Color.TRANSPARENT, 15, 0, 0));
+            v.animate().cancel();
+            if (reduceMotion) {
+                v.setScaleX(1f); v.setScaleY(1f); v.setAlpha(1f);
+            } else {
+                v.animate().scaleX(selected ? 1.035f : .96f).scaleY(selected ? 1.035f : .96f)
+                        .alpha(selected ? 1f : .78f).setDuration(selected ? 300 : 220)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f)).start();
+            }
         }
     }
 
     private void showPage(String id) {
         page = id;
         updateNav();
-        pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(5)).setDuration(reduceMotion ? 0 : 105).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(() -> {
+        pageHost.animate().cancel();
+        pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(10)).setDuration(reduceMotion ? 0 : 150).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).withEndAction(() -> {
             pageHost.removeAllViews();
             if ("home".equals(id)) buildHome();
             else if ("setup".equals(id)) buildSetup();
@@ -211,8 +219,9 @@ final class NativeUi {
             else if ("device".equals(id)) buildDevice();
             else buildActivity();
             pageHost.setAlpha(0f);
-            pageHost.setTranslationY(reduceMotion ? 0 : dp(7));
-            pageHost.animate().alpha(1f).translationY(0).setDuration(reduceMotion ? 0 : 260).setInterpolator(new android.view.animation.PathInterpolator(.2f,.8f,.2f,1f)).start();
+            pageHost.setTranslationY(reduceMotion ? 0 : dp(12));
+            pageHost.animate().alpha(1f).translationY(0).setDuration(reduceMotion ? 0 : 360)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.18f,.78f,.22f,1f)).start();
         }).start();
         if ("home".equals(id)) {
             pageTitle.setText("Good morning");
@@ -708,9 +717,6 @@ final class NativeUi {
         });
 
         sectionTitle(body, "Interface");
-        addSwitch(body, "Liquid Glass navigation", glassEnabled, value -> {
-            glassEnabled = value; savePreference("glass", value); applyAppearance();
-        });
         addSwitch(body, "Compact layout", compactMode, value -> {
             compactMode = value; savePreference("compact", value); toast("Compact layout applies to newly opened screens.");
         });
@@ -762,8 +768,8 @@ final class NativeUi {
                 .setMessage("Theme, accent and interface preferences return to defaults. Porting settings stay unchanged.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Reset", (dialog, which) -> {
-                    preferences.edit().remove("theme").remove("accent").remove("glass").remove("compact").remove("reduce_motion").remove("haptics").apply();
-                    themeMode = "system"; accentName = "blue"; glassEnabled = true; compactMode = false; reduceMotion = false; hapticsEnabled = true;
+                    preferences.edit().remove("theme").remove("accent").remove("compact").remove("reduce_motion").remove("haptics").apply();
+                    themeMode = "system"; accentName = "blue"; compactMode = false; reduceMotion = false; hapticsEnabled = true;
                     applyAppearance(); toast("Appearance settings reset");
                 }).show());
 
@@ -858,8 +864,8 @@ final class NativeUi {
         LinearLayout v = new LinearLayout(activity);
         v.setOrientation(LinearLayout.VERTICAL);
         v.setPadding(dp(19), dp(18), dp(19), dp(18));
-        v.setBackground(round(SURFACE, 23, 0xFFE5E5EA, 1));
-        v.setElevation(dp(2));
+        v.setBackground(round(SURFACE, 20, isDarkPalette() ? 0xFF38383A : 0xFFE4E4E8, 1));
+        v.setElevation(0f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(13);
         v.setLayoutParams(lp);
@@ -877,7 +883,7 @@ final class NativeUi {
         EditText e = new EditText(activity);
         e.setSingleLine(true); e.setTextSize(14); e.setTextColor(TEXT); e.setHintTextColor(MUTED);
         e.setHint(hint); e.setPadding(dp(14), dp(11), dp(14), dp(11));
-        e.setBackground(round(0xFFF2F2F7, 13, 0xFFD2D2D7, 1));
+        e.setBackground(round(SURFACE_2, 13, isDarkPalette() ? 0xFF48484A : 0xFFD2D2D7, 1));
         return e;
     }
     private CheckBox check(String label) {
@@ -892,13 +898,15 @@ final class NativeUi {
         b.setText(label); b.setAllCaps(false); b.setTextSize(14); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setTextColor(Color.WHITE); b.setPadding(dp(17), dp(8), dp(17), dp(8));
         b.setBackground(round(CORAL, 14, 0, 0)); b.setMinHeight(dp(48));
+        b.setElevation(0f); b.setStateListAnimator(null);
         return b;
     }
     private Button pill(String label, boolean primary) {
         Button b = new Button(activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(13); b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         b.setTextColor(primary ? Color.WHITE : TEXT); b.setPadding(dp(13), dp(6), dp(13), dp(6));
-        b.setBackground(round(primary ? CORAL : SURFACE_2, 13, 0xFFE0E0E5, 1)); b.setMinHeight(dp(43));
+        b.setBackground(round(primary ? CORAL : SURFACE_2, 13, isDarkPalette() ? 0xFF38383A : 0xFFE0E0E5, 1)); b.setMinHeight(dp(43));
+        b.setElevation(0f); b.setStateListAnimator(null);
         return b;
     }
     private GradientDrawable round(int color, int radius, int stroke, int strokeDp) {
@@ -907,10 +915,11 @@ final class NativeUi {
         if (stroke != 0) d.setStroke(dp(strokeDp), stroke);
         return d;
     }
-    private android.graphics.drawable.Drawable glassBackground() {
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xE62B3747, 0xE616202D});
-        d.setCornerRadius(dp(28)); d.setStroke(dp(1), 0x667E9BB7);
+    private android.graphics.drawable.Drawable dockBackground() {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(SURFACE);
+        d.setCornerRadius(dp(24));
+        d.setStroke(dp(1), isDarkPalette() ? 0xFF38383A : 0xFFE2E2E7);
         return d;
     }
     private void addTop(LinearLayout parent, View child, int margin) {
