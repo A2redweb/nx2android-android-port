@@ -64,6 +64,30 @@ def job_active():
 PORTER_LOCK = threading.Lock()
 PREBUILT_LOCK = threading.Lock()
 
+# Environment checks can take several minutes on first launch while the porter
+# is being synchronized. Run them in the background so the local HTTP request
+# never expires and the UI can poll for the result.
+DOCTOR_LOCK = threading.Lock()
+DOCTOR = {'running': False, 'result': None, 'started': 0.0}
+
+
+def run_doctor():
+    try:
+        out, err, code = porter('doctor', '--json', timeout=300)
+        try:
+            result = {'checks': json.loads(out)}
+        except ValueError:
+            result = {'error': (err or out or f'Environment check exited with code {code}.')[-600:]}
+    except subprocess.TimeoutExpired:
+        result = {'error': 'Environment check exceeded its 5-minute safety limit. You can retry without blocking the app.'}
+    except (OSError, RuntimeError) as e:
+        result = {'error': f'Environment check could not run: {e}'}
+    except Exception as e:
+        result = {'error': f'Unexpected environment check error: {e}'}
+    with DOCTOR_LOCK:
+        DOCTOR['result'] = result
+        DOCTOR['running'] = False
+
 
 def cfg():
     try: return json.loads(CFG.read_text())
@@ -611,16 +635,16 @@ class H(BaseHTTPRequestHandler):
             except OSError: pat = ''
             return self.j({'version': VERSION, 'ota': ver(OTA), 'update_ready': ver(OTA) > int(VERSION or 0), 'patches': pat, 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit(), 'porter_mode': porter_sync.mode(), 'porter_good': str(porter_sync._payload().get('porter_good') or '')[:9], 'update_msg': UPD['msg']})
         if u.path == '/api/doctor':
-            try:
-                out, err, code = porter('doctor', '--json', timeout=45)
-                try:
-                    return self.j({'checks': json.loads(out)})
-                except ValueError:
-                    return self.j({'error': (err or out or f'Environment check exited with code {code}.')[-600:]})
-            except subprocess.TimeoutExpired:
-                return self.j({'error': 'Environment check timed out after 45 seconds. Check that porter setup has finished, then retry.'}, 504)
-            except (OSError, RuntimeError) as e:
-                return self.j({'error': f'Environment check could not run: {e}'}, 503)
+            with DOCTOR_LOCK:
+                if DOCTOR['result'] is not None:
+                    result = DOCTOR['result']
+                    DOCTOR['result'] = None
+                    return self.j(result)
+                if not DOCTOR['running']:
+                    DOCTOR['running'] = True
+                    DOCTOR['started'] = time.time()
+                    threading.Thread(target=run_doctor, name='nx2a-doctor', daemon=True).start()
+                return self.j({'pending': True, 'message': 'Checking the build environment in the background...'})
         if u.path == '/api/config': return self.j(cfg())
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
