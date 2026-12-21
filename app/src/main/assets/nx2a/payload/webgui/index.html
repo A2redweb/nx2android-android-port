@@ -216,8 +216,8 @@ header button:hover{background:#dedee5}
 }
 #ban button{background:#007aff;color:white;border:0;border-radius:999px;padding:7px 13px;font-weight:650}
 nav{
- position:fixed;z-index:8;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);
- width:min(620px,calc(100% - 28px));min-height:68px;
+ position:fixed;z-index:8;left:50%;top:auto;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);
+ width:min(430px,calc(100% - 32px));height:58px;min-height:58px;
  display:flex;align-items:center;justify-content:space-around;gap:3px;
  padding:7px 9px;
  background:#ffffffc9;border:1px solid #ffffffd9;border-radius:25px;
@@ -226,16 +226,16 @@ nav{
  overflow:visible;
 }
 nav button{
- flex:1;min-width:0;min-height:52px;padding:5px 3px;
+ flex:1;min-width:0;min-height:44px;padding:4px 3px;
  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
  color:#77777d;background:transparent;border:0;border-radius:17px;
  font-size:10px;font-weight:550;letter-spacing:0;white-space:nowrap;
 }
-nav button svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+nav button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 nav button span{line-height:1.1}
 nav button.on{color:var(--accent);background:#007aff0d;border:0;box-shadow:none}
 nav button:hover{background:#00000006}
-main{max-width:760px;margin:0 auto;padding:30px 20px 48px}
+main{max-width:760px;margin:0 auto;padding:30px 20px 88px}
 section{display:none;animation:appleAppear .22s ease}
 section.on{display:block}
 @keyframes appleAppear{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}
@@ -355,9 +355,9 @@ details[open] summary{margin-bottom:8px;color:var(--accent)}
  .card{padding:17px;border-radius:18px}
  .row{gap:7px}
  .row button{padding-left:12px;padding-right:12px}
- nav{width:calc(100% - 24px);bottom:calc(9px + env(safe-area-inset-bottom));min-height:65px;padding:6px}
- nav button{min-height:50px;font-size:9px}
- nav button svg{width:20px;height:20px}
+ nav{top:auto;width:min(430px,calc(100% - 32px));height:58px;bottom:calc(9px + env(safe-area-inset-bottom));min-height:58px;padding:4px 6px}
+ nav button{min-height:46px;font-size:9px}
+ nav button svg{width:18px;height:18px}
  .mini-stat{padding:10px 7px!important}
  .mini-stat strong{font-size:17px}
  .mini-stat span{font-size:10px}
