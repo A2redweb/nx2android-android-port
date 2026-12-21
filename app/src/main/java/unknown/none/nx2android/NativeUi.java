@@ -152,7 +152,7 @@ final class NativeUi {
     private void showPage(String id) {
         page = id;
         updateNav();
-        pageHost.animate().alpha(0f).translationY(dp(5)).setDuration(90).withEndAction(() -> {
+        pageHost.animate().alpha(0f).translationY(dp(5)).setDuration(105).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(() -> {
             pageHost.removeAllViews();
             if ("home".equals(id)) buildHome();
             else if ("setup".equals(id)) buildSetup();
@@ -160,7 +160,7 @@ final class NativeUi {
             else if ("device".equals(id)) buildDevice();\n            else buildActivity();
             pageHost.setAlpha(0f);
             pageHost.setTranslationY(dp(7));
-            pageHost.animate().alpha(1f).translationY(0).setDuration(230).start();
+            pageHost.animate().alpha(1f).translationY(0).setDuration(260).setInterpolator(new android.view.animation.PathInterpolator(.2f,.8f,.2f,1f)).start();
         }).start();
         if ("home".equals(id)) {
             pageTitle.setText("Good morning");
@@ -569,14 +569,20 @@ final class NativeUi {
         if (success) { dataPath = ""; toast(message); }
     }
 
-    private void startPolling() {
-        main.post(new Runnable() {
-            @Override public void run() {
-                if (root == null) return;
-                if (activity != null && ProotService.ready) refreshActivityState();
-                main.postDelayed(this, 1100);
-            }
-        });
+    private final Runnable poller = new Runnable() {
+        @Override public void run() {
+            if (root == null) return;
+            if (ProotService.ready && "activity".equals(page)) refreshActivityState();
+            main.postDelayed(this, 1100);
+        }
+    };
+
+    private void startPolling() { main.post(poller); }
+
+    void destroy() {
+        main.removeCallbacks(poller);
+        io.shutdownNow();
+        root = null;
     }
 
     private void refreshActivity() {
