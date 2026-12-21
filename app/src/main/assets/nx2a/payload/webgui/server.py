@@ -193,6 +193,17 @@ def norm_path(p):
     return p
 
 
+def norm_keys_path(p):
+    """Repair picker paths containing accidental edge whitespace in a directory component, but only when the cleaned file really exists."""
+    p = norm_path(p)
+    if not isinstance(p, str) or not p:
+        return p
+    cleaned = '/'.join(part.strip() for part in p.split('/'))
+    if cleaned != p and os.path.isfile(cleaned):
+        return cleaned
+    return p
+
+
 def adb_ready():
     """True when adb lists a device that is ready (wireless debugging to this phone is connected)."""
     try:
@@ -680,6 +691,7 @@ class H(BaseHTTPRequestHandler):
         if isinstance(o.get('paths'), list): o['paths'] = [norm_path(x) for x in o['paths']]
         if u.path == '/api/config':
             if o.get('key') not in ('keys', 'out'): return self.j({'ok': False, 'msg': 'unknown setting'})
+            if o.get('key') == 'keys': o['value'] = norm_keys_path(o.get('value', ''))
             out, err, c = porter('config', o['key'], o['value']); return self.j({'ok': c == 0, 'msg': (err or out)[-300:]})
         if u.path == '/api/tools': return self.j({'started': start_job([sys.executable, str(HERE.parent / 'fast_tools.py')], 'tools')})
         if u.path == '/api/inspect':
