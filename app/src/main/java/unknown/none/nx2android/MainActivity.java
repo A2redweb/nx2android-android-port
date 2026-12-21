@@ -23,11 +23,6 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.webkit.WebResourceRequest;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -45,7 +40,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 
 public class MainActivity extends Activity {
-    private WebView web;
     private NativeUi nativeUi;
     private View setupRoot;
     private TextView logView;
@@ -514,27 +508,4 @@ public class MainActivity extends Activity {
         }
     }
 
-    private class Bridge {\n        @JavascriptInterface public void openSettings() { runOnUiThread(MainActivity.this::showNativeSettings); }
-        @JavascriptInterface public void pick(String id, boolean dir) { runOnUiThread(() -> startPick(id, dir)); }
-        @JavascriptInterface public void runProotExperiments() {
-            startForegroundService(new Intent(MainActivity.this, ProotService.class).setAction("experiments"));
-        }
-
-        @JavascriptInterface public void traceDotnet() {
-            startForegroundService(new Intent(MainActivity.this, ProotService.class).setAction("trace"));
-        }
-
-        @JavascriptInterface public void installApk(String path) { runOnUiThread(() -> doInstall(path)); }
-        @JavascriptInterface public void installDataPack(String path, String packageName) {
-            runOnUiThread(() -> requestDataPackCopy(path, packageName));
-        }
-
-        @JavascriptInterface public void quit() {
-            runOnUiThread(() -> {
-                stopService(new Intent(MainActivity.this, ProotService.class));
-                finishAffinity();
-                h.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 600);
-            });
-        }
-    }
 }
