@@ -243,7 +243,7 @@ final class NativeUi {
             canvas.save();
             canvas.translate((getWidth() - 24f * scale) / 2f, (getHeight() - 24f * scale) / 2f);
             canvas.scale(scale, scale);
-            paint.setColor(selected ? BLUE : MUTED);
+            paint.setColor(selected ? Color.WHITE : MUTED);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.8f);
             paint.setStrokeCap(Paint.Cap.ROUND);
@@ -1009,17 +1009,30 @@ final class NativeUi {
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setBackground(round(SURFACE_2, 13, isDarkPalette() ? 0x55777780 : 0xFFE0E0E5, 1));
+        Button[] buttons = new Button[values.length];
+        String[] activeValue = { selected };
         for (int i=0;i<labels.length;i++) {
             final String value = values[i];
             Button button = new Button(activity);
+            buttons[i] = button;
             button.setText(labels[i]); button.setAllCaps(false); button.setTextSize(11);
-            boolean active = selected.equals(value);
-            button.setTextColor(active ? Color.WHITE : TEXT);
             button.setPadding(dp(3), 0, dp(3), 0);
             button.setMinHeight(dp(40));
-            button.setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
-            button.setOnClickListener(v -> callback.changed(value));
+            button.setOnClickListener(v -> {
+                activeValue[0] = value;
+                callback.changed(value);
+                for (int j=0;j<buttons.length;j++) {
+                    boolean active = values[j].equals(activeValue[0]);
+                    buttons[j].setTextColor(active ? Color.WHITE : TEXT);
+                    buttons[j].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
+                }
+            });
             row.addView(button, new LinearLayout.LayoutParams(0, dp(42), 1));
+        }
+        for (int i=0;i<buttons.length;i++) {
+            boolean active = values[i].equals(activeValue[0]);
+            buttons[i].setTextColor(active ? Color.WHITE : TEXT);
+            buttons[i].setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
         }
         addTop(parent, row, 7);
     }
