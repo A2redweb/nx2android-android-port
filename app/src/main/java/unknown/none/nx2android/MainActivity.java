@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private String pendingDataPackage = "";
     private boolean shizukuPermissionPending = false;
     private boolean dataCopyRunning = false;
+    private boolean shizukuTestPending = false;
     private final Shizuku.OnBinderReceivedListener shizukuBinderListener =
             () -> h.post(this::resumePendingDataCopy);
     private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
@@ -64,10 +65,20 @@ public class MainActivity extends Activity {
                 if (requestCode != SHIZUKU_PERMISSION_REQUEST) return;
                 shizukuPermissionPending = false;
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    resumePendingDataCopy();
+                    if (shizukuTestPending) {
+                        shizukuTestPending = false;
+                        runShizukuAccessTest();
+                    } else {
+                        resumePendingDataCopy();
+                    }
                 } else {
-                    clearPendingDataCopy();
-                    dataCopyStatus("Shizuku permission was not granted. The data pack remains in the output folder.", false);
+                    shizukuTestPending = false;
+                    if (!pendingDataPath.isEmpty()) {
+                        clearPendingDataCopy();
+                        dataCopyStatus("Shizuku permission was not granted. The data pack remains in the output folder.", false);
+                    } else {
+                        Toast.makeText(MainActivity.this, "Shizuku permission was not granted.", Toast.LENGTH_LONG).show();
+                    }
                 }
             };
 
@@ -463,7 +474,76 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("nx2aPicked(" + org.json.JSONObject.quote(pickId) + "," + org.json.JSONObject.quote(p) + ")", null);
     }
 
-    private class Bridge {
+
+    private void showNativeSettings() {
+        String status;
+        try {
+            if (!Shizuku.pingBinder()) status = "Shizuku service: not connected\\nStart Shizuku first.";
+            else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) status = "Shizuku service: connected\\nApp access: not authorized";
+            else status = "Shizuku service: connected\\nApp access: authorized\\nProcess test: not run";
+        } catch (Exception e) { status = "Status unavailable: " + e.getMessage(); }
+        new AlertDialog.Builder(this).setTitle("nx2android Settings")
+                .setMessage("Version " + BuildConfig.VERSION_NAME + "\\n\\nShizuku\\n" + status
+                        + "\\n\\nTest Shizuku runs a harmless privileged identity check. It does not change files.")
+                .setPositiveButton("Test Shizuku", (d, w) -> runShizukuAccessTest())
+                .setNeutralButton("Open Shizuku", (d, w) -> {
+                    Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+                    if (launch != null) startActivity(launch);
+                    else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
+                }).setNegativeButton("Close", null).show();
+    }
+
+    private void runShizukuAccessTest() {
+        try {
+            if (!Shizuku.pingBinder()) {
+                new AlertDialog.Builder(this).setTitle("Shizuku is not running")
+                        .setMessage("Start the Shizuku service, return here, and run the test again.")
+                        .setPositiveButton("Open Shizuku", (d, w) -> {
+                            Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+                            if (launch != null) startActivity(launch);
+                            else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
+                        }).setNegativeButton("Close", null).show();
+                return;
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                shizukuTestPending = true;
+                Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST);
+                Toast.makeText(this, "Approve nx2android in Shizuku to continue the test.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, "Testing Shizuku process access…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                String output;
+                int exit = -1;
+                try {
+                    Process process = Shizuku.newProcess(new String[]{"sh", "-c", "id && echo NX2A_SHIZUKU_OK"}, null, null);
+                    if (process == null) throw new IOException("Shizuku did not create a process.");
+                    StringBuilder result = new StringBuilder();
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) result.append(line).append('\\n');
+                    }
+                    try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getErrorStream()))) {
+                        String line;
+                        while ((line = reader.readLine()) != null) result.append(line).append('\\n');
+                    }
+                    exit = process.waitFor();
+                    output = result.toString().trim();
+                } catch (Exception e) { output = e.getClass().getSimpleName() + ": " + e.getMessage(); }
+                final int resultCode = exit;
+                final String resultText = output;
+                runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(resultCode == 0 && resultText.contains("NX2A_SHIZUKU_OK") ? "Shizuku is working" : "Shizuku test failed")
+                        .setMessage("Exit code: " + resultCode + "\\n" + resultText)
+                        .setPositiveButton("Done", null).show());
+            }, "nx2a-shizuku-diagnostic").start();
+        } catch (Exception e) {
+            new AlertDialog.Builder(this).setTitle("Shizuku test failed")
+                    .setMessage(e.toString()).setPositiveButton("OK", null).show();
+        }
+    }
+
+    private class Bridge {\n        @JavascriptInterface public void openSettings() { runOnUiThread(MainActivity.this::showNativeSettings); }
         @JavascriptInterface public void pick(String id, boolean dir) { runOnUiThread(() -> startPick(id, dir)); }
         @JavascriptInterface public void runProotExperiments() {
             startForegroundService(new Intent(MainActivity.this, ProotService.class).setAction("experiments"));
