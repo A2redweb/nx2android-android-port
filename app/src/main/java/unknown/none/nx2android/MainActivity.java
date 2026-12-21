@@ -478,13 +478,13 @@ public class MainActivity extends Activity {
     private void showNativeSettings() {
         String status;
         try {
-            if (!Shizuku.pingBinder()) status = "Shizuku service: not connected\\nStart Shizuku first.";
-            else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) status = "Shizuku service: connected\\nApp access: not authorized";
-            else status = "Shizuku service: connected\\nApp access: authorized\\nProcess test: not run";
+            if (!Shizuku.pingBinder()) status = "Shizuku service: not connected\nStart Shizuku first.";
+            else if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) status = "Shizuku service: connected\nApp access: not authorized";
+            else status = "Shizuku service: connected\nApp access: authorized\nProcess test: not run";
         } catch (Exception e) { status = "Status unavailable: " + e.getMessage(); }
         new AlertDialog.Builder(this).setTitle("nx2android Settings")
-                .setMessage("Version " + BuildConfig.VERSION_NAME + "\\n\\nShizuku\\n" + status
-                        + "\\n\\nTest Shizuku runs a harmless privileged identity check. It does not change files.")
+                .setMessage("Shizuku diagnostics\n\nShizuku\n" + status
+                        + "\n\nTest Shizuku runs a harmless privileged identity check. It does not change files.")
                 .setPositiveButton("Test Shizuku", (d, w) -> runShizukuAccessTest())
                 .setNeutralButton("Open Shizuku", (d, w) -> {
                     Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
@@ -521,11 +521,11 @@ public class MainActivity extends Activity {
                     StringBuilder result = new StringBuilder();
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                         String line;
-                        while ((line = reader.readLine()) != null) result.append(line).append('\\n');
+                        while ((line = reader.readLine()) != null) result.append(line).append('\n');
                     }
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getErrorStream()))) {
                         String line;
-                        while ((line = reader.readLine()) != null) result.append(line).append('\\n');
+                        while ((line = reader.readLine()) != null) result.append(line).append('\n');
                     }
                     exit = process.waitFor();
                     output = result.toString().trim();
@@ -534,7 +534,7 @@ public class MainActivity extends Activity {
                 final String resultText = output;
                 runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
                         .setTitle(resultCode == 0 && resultText.contains("NX2A_SHIZUKU_OK") ? "Shizuku is working" : "Shizuku test failed")
-                        .setMessage("Exit code: " + resultCode + "\\n" + resultText)
+                        .setMessage("Exit code: " + resultCode + "\n" + resultText)
                         .setPositiveButton("Done", null).show());
             }, "nx2a-shizuku-diagnostic").start();
         } catch (Exception e) {
