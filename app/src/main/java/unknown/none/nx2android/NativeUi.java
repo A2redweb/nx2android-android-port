@@ -861,10 +861,34 @@ final class NativeUi {
     }
 
     private void saveConfig() {
+        String keyPath = keys == null ? "" : keys.getText().toString().trim();
+        if (!keyPath.isEmpty()) {
+            java.io.File keyFile = new java.io.File(keyPath);
+            if (!keyFile.isAbsolute()) {
+                toast("That is only a filename, not a file location. Use Browse for prod.keys and select the actual file.");
+                return;
+            }
+            if (!keyFile.isFile() || !keyFile.canRead()) {
+                toast("nx2android cannot read a prod.keys file at " + keyPath + ". Browse to the file's actual location.");
+                return;
+            }
+        }
         JSONObject a = new JSONObject(), b = new JSONObject();
-        try { a.put("key", "keys"); a.put("value", keys.getText().toString()); b.put("key", "out"); b.put("value", output.getText().toString()); }
-        catch (Exception ignored) { }
-        post("/api/config", a, x -> post("/api/config", b, y -> { toast(y.optString("msg", "Settings saved")); refreshDoctor(); }));
+        try {
+            a.put("key", "keys"); a.put("value", keyPath);
+            b.put("key", "out"); b.put("value", output == null ? "" : output.getText().toString().trim());
+        } catch (Exception ignored) { }
+        post("/api/config", a, x -> {
+            if (!x.optBoolean("ok", false)) {
+                toast(x.optString("msg", "Could not save the prod.keys location"));
+                return;
+            }
+            post("/api/config", b, y -> {
+                if (!y.optBoolean("ok", false)) toast(y.optString("msg", "Could not save output folder"));
+                else toast("Configuration saved");
+                refreshDoctor();
+            });
+        });
     }
 
     private void startPort() {
