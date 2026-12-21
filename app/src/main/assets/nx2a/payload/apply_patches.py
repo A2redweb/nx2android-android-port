@@ -316,4 +316,21 @@ subprocess.run = _retry_run
 """),
 ])
 
+# 7. Fast environment doctor: memoize module discovery and SDK enumeration, and
+# cap an unresponsive dotnet probe so a missing SDK never freezes Setup for a minute.
+patch('fast environment doctor', 'porter/toolchain.py', 'NX2A_FAST_DOCTOR', [
+("""import glob, importlib.util, os, re, shutil, subprocess, sys
+""", """import functools, glob, importlib.util, os, re, shutil, subprocess, sys
+"""),
+("""def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
+    try: r = subprocess.run([str(dotnet), '--list-sdks'], capture_output=True, text=True, timeout=60)
+""", """@functools.lru_cache(maxsize=16)   # NX2A_FAST_DOCTOR: find_dotnet and checks share one probe
+def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
+    try: r = subprocess.run([str(dotnet), '--list-sdks'], capture_output=True, text=True, timeout=6)
+"""),
+("""def _importable(m):
+""", """@functools.lru_cache(maxsize=32)   # NX2A_FAST_DOCTOR: each module is inspected once per doctor run
+def _importable(m):
+"""),
+])
 sys.exit(1 if failed else 0)
