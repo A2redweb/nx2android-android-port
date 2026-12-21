@@ -1177,7 +1177,7 @@ final class NativeUi {
             JSONObject result;
             try {
                 HttpURLConnection c = (HttpURLConnection)new URL("http://127.0.0.1:" + ProotService.PORT + path).openConnection();
-                c.setConnectTimeout(5000); c.setReadTimeout(20000);
+                c.setConnectTimeout(5000); c.setReadTimeout(path.equals("/api/repair") ? 180000 : 20000);
                 c.setRequestProperty("Cookie", "nx2a=" + ProotService.token);
                 if (body != null) {
                     c.setRequestMethod("POST"); c.setDoOutput(true);
