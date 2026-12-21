@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener);
+        if (nativeUi != null) nativeUi.destroy();\n        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener);
         Shizuku.removeBinderReceivedListener(shizukuBinderListener);
         super.onDestroy();
     }
