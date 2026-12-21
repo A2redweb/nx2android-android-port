@@ -205,7 +205,6 @@ final class NativeUi {
             if (!page.equals(id)) showPage(id);
             else {
                 glyph.animate().cancel();
-                glyph.animate().cancel();
                 if (!reduceMotion) glyph.animate().scaleX(1.08f).scaleY(1.08f).setDuration(110)
                         .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f))
                         .withEndAction(() -> glyph.animate().scaleX(1f).scaleY(1f).setDuration(190)
@@ -220,7 +219,7 @@ final class NativeUi {
         private final String kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean selected;
-        NavIcon(String kind) { super(activity); this.kind = kind; setLayerType(View.LAYER_TYPE_SOFTWARE, null); }
+        NavIcon(String kind) { super(activity); this.kind = kind; }
         void setSelected(boolean value) { selected = value; invalidate(); }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
