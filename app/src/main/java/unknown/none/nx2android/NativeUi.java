@@ -685,7 +685,7 @@ final class NativeUi {
         if (experimental != null) experimental.setChecked(p.getBoolean("experimental", false));
         if (install != null) install.setChecked(p.getBoolean("install", false));
         if (replaceSigner != null) replaceSigner.setChecked(p.getBoolean("replace_signer", false));
-        if (keepWork != null) keepWork.setChecked(p.getBoolean("keep_work", false));
+        if (keepWork != null) keepWork.setChecked(p.contains("keep_work") ? p.getBoolean("keep_work", false) : preferences.getBoolean("default_keep_work", false));
         if (folder != null) folder.addTextChangedListener(watcher("folder"));
         if (appName != null) appName.addTextChangedListener(watcher("app_name"));
         if (packageName != null) packageName.addTextChangedListener(watcher("package"));
