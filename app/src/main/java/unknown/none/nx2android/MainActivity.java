@@ -64,21 +64,16 @@ public class MainActivity extends Activity {
             (requestCode, grantResult) -> {
                 if (requestCode != SHIZUKU_PERMISSION_REQUEST) return;
                 shizukuPermissionPending = false;
+                boolean wasDiagnosticTest = shizukuTestPending;
+                shizukuTestPending = false;
                 if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    if (shizukuTestPending) {
-                        shizukuTestPending = false;
-                        runShizukuAccessTest();
-                    } else {
-                        resumePendingDataCopy();
-                    }
+                    if (wasDiagnosticTest) runShizukuAccessTest();
+                    else resumePendingDataCopy();
+                } else if (wasDiagnosticTest) {
+                    Toast.makeText(MainActivity.this, "Shizuku permission was not granted. Your pending data pack was kept.", Toast.LENGTH_LONG).show();
                 } else {
-                    shizukuTestPending = false;
-                    if (!pendingDataPath.isEmpty()) {
-                        clearPendingDataCopy();
-                        dataCopyStatus("Shizuku permission was not granted. The data pack remains in the output folder.", false);
-                    } else {
-                        Toast.makeText(MainActivity.this, "Shizuku permission was not granted.", Toast.LENGTH_LONG).show();
-                    }
+                    clearPendingDataCopy();
+                    dataCopyStatus("Shizuku permission was not granted. The data pack remains in the output folder.", false);
                 }
             };
 
