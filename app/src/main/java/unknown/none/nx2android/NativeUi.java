@@ -1,7 +1,10 @@
 package unknown.none.nx2android;
 
 import android.app.Activity;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -190,8 +193,7 @@ final class NativeUi {
         item.setFocusable(true);
         item.setStateListAnimator(null);
 
-        TextView glyph = text(navGlyph(id), 21, MUTED, false);
-        glyph.setGravity(Gravity.CENTER);
+        NavIcon glyph = new NavIcon(id);
         TextView caption = text(label, 10, MUTED, true);
         caption.setGravity(Gravity.CENTER);
         item.addView(glyph, new LinearLayout.LayoutParams(-1, dp(25)));
@@ -214,12 +216,53 @@ final class NativeUi {
         item.setTag(id);
     }
 
-    private String navGlyph(String id) {
-        if ("home".equals(id)) return "⌂";
-        if ("setup".equals(id)) return "⚙";
-        if ("port".equals(id)) return "＋";
-        if ("activity".equals(id)) return "◷";
-        return "▣";
+    private final class NavIcon extends View {
+        private final String kind;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean selected;
+        NavIcon(String kind) { super(activity); this.kind = kind; setLayerType(View.LAYER_TYPE_SOFTWARE, null); }
+        void setSelected(boolean value) { selected = value; invalidate(); }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float scale = Math.min(getWidth(), getHeight()) / 26f;
+            canvas.save();
+            canvas.translate((getWidth() - 24f * scale) / 2f, (getHeight() - 24f * scale) / 2f);
+            canvas.scale(scale, scale);
+            paint.setColor(selected ? BLUE : MUTED);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.8f);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            Path p = new Path();
+            if ("home".equals(kind)) {
+                p.moveTo(3, 11); p.lineTo(12, 3.5f); p.lineTo(21, 11);
+                p.moveTo(5.5f, 9.5f); p.lineTo(5.5f, 21); p.lineTo(18.5f, 21); p.lineTo(18.5f, 9.5f);
+                p.moveTo(10, 21); p.lineTo(10, 14); p.lineTo(14, 14); p.lineTo(14, 21);
+                canvas.drawPath(p, paint);
+            } else if ("setup".equals(kind)) {
+                canvas.drawCircle(12, 12, 3.2f, paint);
+                canvas.drawCircle(12, 12, 8.2f, paint);
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI * i / 4;
+                    float x1 = 12 + (float)Math.cos(a) * 9.3f, y1 = 12 + (float)Math.sin(a) * 9.3f;
+                    float x2 = 12 + (float)Math.cos(a) * 11f, y2 = 12 + (float)Math.sin(a) * 11f;
+                    canvas.drawLine(x1, y1, x2, y2, paint);
+                }
+            } else if ("port".equals(kind)) {
+                canvas.drawRoundRect(3.5f, 3.5f, 20.5f, 20.5f, 5, 5, paint);
+                canvas.drawLine(12, 7.5f, 12, 16.5f, paint);
+                canvas.drawLine(7.5f, 12, 16.5f, 12, paint);
+            } else if ("activity".equals(kind)) {
+                canvas.drawCircle(12, 12, 9, paint);
+                canvas.drawLine(12, 6.5f, 12, 12, paint);
+                canvas.drawLine(12, 12, 16, 14.5f, paint);
+            } else {
+                canvas.drawRoundRect(4, 2.5f, 20, 21.5f, 3, 3, paint);
+                canvas.drawLine(9, 5.5f, 15, 5.5f, paint);
+                canvas.drawCircle(12, 18.5f, .7f, paint);
+            }
+            canvas.restore();
+        }
     }
 
     private void updateNav() {
@@ -227,9 +270,9 @@ final class NativeUi {
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout item = (LinearLayout) nav.getChildAt(i);
             boolean selected = page.equals(item.getTag());
-            TextView glyph = (TextView) item.getChildAt(0);
+            NavIcon glyph = (NavIcon) item.getChildAt(0);
             TextView caption = (TextView) item.getChildAt(1);
-            glyph.setTextColor(selected ? BLUE : MUTED);
+            glyph.setSelected(selected);
             caption.setTextColor(selected ? BLUE : MUTED);
             item.setBackground(round(selected ? SURFACE_2 : Color.TRANSPARENT, 15, 0, 0));
             glyph.animate().cancel();
