@@ -61,7 +61,7 @@ final class NativeUi {
     private String page = "home";
     private EditText folder, appName, packageName, jobs, vulkan, output, keys;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
-    private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText;
+    private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText, deviceStatus, deviceOutput;\n    private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
     private boolean polling;
     private int since;
@@ -121,7 +121,7 @@ final class NativeUi {
         addNav("home", "Home");
         addNav("setup", "Setup");
         addNav("port", "Port");
-        addNav("activity", "Activity");
+        addNav("activity", "Activity");\n        addNav("device", "Device");
         showPage("home");
         refreshHome();
         startPolling();
@@ -157,7 +157,7 @@ final class NativeUi {
             if ("home".equals(id)) buildHome();
             else if ("setup".equals(id)) buildSetup();
             else if ("port".equals(id)) buildPort();
-            else buildActivity();
+            else if ("device".equals(id)) buildDevice();\n            else buildActivity();
             pageHost.setAlpha(0f);
             pageHost.setTranslationY(dp(7));
             pageHost.animate().alpha(1f).translationY(0).setDuration(230).start();
@@ -304,6 +304,85 @@ final class NativeUi {
         go.setOnClickListener(v -> startPort());
         pageHost.addView(action);
         restoreDraft();
+    }
+
+    private void buildDevice() {
+        LinearLayout pair = card();
+        pair.addView(text("Pair this phone", 17, TEXT, true));
+        pair.addView(text("Use Android Wireless debugging to pair nx2android with this same device. Once paired, the app can reconnect automatically.", 13, MUTED, false));
+        pairHost = field("IP address and pairing port");
+        pairCode = field("6-digit pairing code");
+        addTop(pair, pairHost, 12);
+        addTop(pair, pairCode, 8);
+        Button pairButton = primary("Pair device");
+        addTop(pair, pairButton, 12);
+        pairButton.setOnClickListener(v -> adbAction("pair"));
+        pageHost.addView(pair);
+
+        LinearLayout connect = card();
+        connect.addView(text("Connection", 17, TEXT, true));
+        connectHost = field("IP address and connection port");
+        addTop(connect, connectHost, 10);
+        Button connectButton = pill("Connect now", false);
+        Button autoButton = pill("Reconnect automatically", false);
+        Button forgetButton = pill("Forget paired device", false);
+        addTop(connect, connectButton, 9);
+        addTop(connect, autoButton, 8);
+        addTop(connect, forgetButton, 8);
+        connectButton.setOnClickListener(v -> adbAction("connect"));
+        autoButton.setOnClickListener(v -> adbAction("auto"));
+        forgetButton.setOnClickListener(v -> adbAction("forget"));
+        pageHost.addView(connect);
+
+        LinearLayout status = card();
+        status.addView(text("Device status", 17, TEXT, true));
+        deviceStatus = text("Checking connection…", 14, MUTED, false);
+        addTop(status, deviceStatus, 8);
+        Button refresh = pill("Refresh devices", false);
+        addTop(status, refresh, 10);
+        refresh.setOnClickListener(v -> refreshDevices());
+        deviceOutput = text("", 12, MUTED, false);
+        addTop(status, deviceOutput, 8);
+        pageHost.addView(status);
+        refreshDevices();
+    }
+
+    private void adbAction(String operation) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("op", operation);
+            if ("pair".equals(operation)) {
+                body.put("host", pairHost.getText().toString().trim());
+                body.put("code", pairCode.getText().toString().trim());
+            } else if ("connect".equals(operation)) {
+                body.put("host", connectHost.getText().toString().trim());
+            }
+        } catch (Exception ignored) { }
+        post("/api/adb", body, result -> {
+            String message = result.optString("out", result.optString("error", "Request finished"));
+            toast(message);
+            if (deviceOutput != null) deviceOutput.setText(message);
+            refreshDevices();
+        });
+    }
+
+    private void refreshDevices() {
+        get("/api/devices", result -> {
+            if (deviceStatus == null) return;
+            boolean ready = result.optBoolean("ready");
+            boolean paired = result.optBoolean("paired");
+            deviceStatus.setText(ready ? "Connected and ready" : paired ? "Paired. Waiting for Wireless debugging to reconnect." : "Not connected. Pair once to enable wireless debugging.");
+            deviceStatus.setTextColor(ready ? GREEN : MUTED);
+            JSONArray devices = result.optJSONArray("devices");
+            StringBuilder b = new StringBuilder();
+            if (devices != null) for (int i=0;i<devices.length();i++) {
+                JSONObject d = devices.optJSONObject(i);
+                if (d != null) b.append(d.optString("serial")).append(" · ").append(d.optString("state")).append("\\n");
+            }
+            if (result.has("error")) b.append(result.optString("error"));
+            if (!result.optString("note").isEmpty()) b.append(result.optString("note"));
+            deviceOutput.setText(b.toString());
+        });
     }
 
     private void buildActivity() {
