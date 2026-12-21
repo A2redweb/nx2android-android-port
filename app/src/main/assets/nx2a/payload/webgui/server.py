@@ -73,7 +73,7 @@ DOCTOR = {'running': False, 'result': None, 'started': 0.0}
 
 def run_doctor():
     try:
-        out, err, code = porter('doctor', '--json', timeout=300)
+        out, err, code = porter('doctor', '--json', timeout=45, sync=False)
         try:
             result = {'checks': json.loads(out)}
         except ValueError:
@@ -173,10 +173,14 @@ def need_porter(log=print):
         return False
 
 
-def porter(*args, timeout=120):
+def porter(*args, timeout=120, sync=True):
     if job_active(): return '', 'A build task is running. Wait for it to finish before running porter checks.', 1
-    if not need_porter():
-        raise RuntimeError('porter sources are unavailable; sync failed, so the command was not started')
+    # Read-only doctor must not contact GitHub or revalidate/repatch the full checkout.
+    if sync:
+        if not need_porter():
+            raise RuntimeError('porter sources are unavailable; sync failed, so the command was not started')
+    elif not porter_sync.complete() or not (REPO / 'porter' / 'cli.py').is_file():
+        raise RuntimeError('porter is not installed yet; run Setup once before checking the environment')
     r = subprocess.run([sys.executable, '-m', 'porter', *args], cwd=REPO, env=job_env(), capture_output=True, text=True, timeout=timeout)
     return r.stdout, r.stderr, r.returncode
 

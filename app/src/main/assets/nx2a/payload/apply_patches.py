@@ -493,39 +493,39 @@ patch('in-game pause menu appearance', 'nxnative/dm/android/gfx_vk_present.c', '
  """cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_TEXT);"""),
 ])
 
-# Fast environment doctor: memoize module discovery and SDK enumeration, and
-# cap an unresponsive dotnet probe so a missing SDK never freezes Setup for a minute.
+# Fast environment doctor: memoize discovery and overlap independent probes.
 patch('fast environment doctor', 'porter/toolchain.py', 'NX2A_FAST_DOCTOR', [
 ("""import glob, importlib.util, os, re, shutil, subprocess, sys
 """, """import concurrent.futures as _cf, functools, glob, importlib.util, os, re, shutil, subprocess, sys
 """),
 ("""def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
-""", """@functools.lru_cache(maxsize=16)   # NX2A_FAST_DOCTOR: find_dotnet and checks share one probe
+""", """@functools.lru_cache(maxsize=16)
 def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
 """),
-("""try: r = subprocess.run([str(dotnet), '--list-sdks'], capture_output=True, text=True, timeout=60)
-""", """try: r = subprocess.run([str(dotnet), '--list-sdks'], capture_output=True, text=True, timeout=6)
+("""timeout=60)
+    except (OSError, subprocess.TimeoutExpired): return {}
+""", """timeout=6)
+    except (OSError, subprocess.TimeoutExpired): return {}
 """),
 ("""def _importable(m):
-""", """@functools.lru_cache(maxsize=32)   # NX2A_FAST_DOCTOR: each module is inspected once per doctor run
+""", """@functools.lru_cache(maxsize=32)
 def _importable(m):
 """),
 ("""    ndk, rev = find_ndk(cfg)
-""", """    # Independent filesystem/tool probes run together instead of serially on the phone.
-    with _cf.ThreadPoolExecutor(max_workers=3) as _pool:
-        _ndk_f = _pool.submit(find_ndk, cfg)
-        _dn_f = _pool.submit(find_dotnet, cfg)
-        _adb_f = _pool.submit(find_adb, cfg)
-        ndk, rev = _ndk_f.result()
-        dn = _dn_f.result()
-        adb = _adb_f.result()
+""", """    with _cf.ThreadPoolExecutor(max_workers=3) as pool:
+        nf = pool.submit(find_ndk, cfg)
+        df = pool.submit(find_dotnet, cfg)
+        af = pool.submit(find_adb, cfg)
+        ndk, rev = nf.result()
+        dn = df.result()
+        adb = af.result()
 """),
 ("""    dn = find_dotnet(cfg)
-""", """    # dn was resolved in parallel above.
+    sdks = dotnet_sdks(dn) if dn else []
+""", """    sdks = dotnet_sdks(dn) if dn else []
 """),
 ("""    adb = find_adb(cfg)
-""", """    # adb was resolved in parallel above.
-"""),
+    out.append(Check('adb', bool(adb),""", """    out.append(Check('adb', bool(adb),"""),
 ])
 
 sys.exit(1 if failed else 0)
