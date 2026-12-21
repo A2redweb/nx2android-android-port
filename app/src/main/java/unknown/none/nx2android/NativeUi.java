@@ -1306,7 +1306,9 @@ final class NativeUi {
     private void addChoiceRow(LinearLayout group, String title, String[] labels, String[] values, String selected, SettingChanged callback) {
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(text(title, 17, TEXT, false), new LinearLayout.LayoutParams(-1, -2));
+        if (title != null && !title.trim().isEmpty()) {
+            col.addView(text(title, 17, TEXT, false), new LinearLayout.LayoutParams(-1, -2));
+        }
         // Segmented control: a tinted track with a raised selected segment.
         LinearLayout segments = new LinearLayout(activity);
         segments.setPadding(dp(2), dp(2), dp(2), dp(2));
