@@ -59,6 +59,7 @@ final class NativeUi {
     private View navIndicator;
     private boolean navIndicatorInitialized;
     private int pageTransition;
+    private int navAnimationToken;
     private TextView pageTitle;
     private TextView pageSubtitle;
     private String page = "home";
@@ -282,6 +283,7 @@ final class NativeUi {
 
     private void updateNav() {
         if (nav == null) return;
+        final int indicatorToken = ++navAnimationToken;
         if (navIndicator != null) navIndicator.setBackground(round(BLUE, 16, 0, 0));
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout item = (LinearLayout) nav.getChildAt(i);
@@ -306,7 +308,7 @@ final class NativeUi {
         }
         if (navIndicator != null && nav != null) {
             nav.post(() -> {
-                if (nav.getChildCount() == 0 || nav.getWidth() == 0) return;
+                if (indicatorToken != navAnimationToken || nav.getChildCount() == 0 || nav.getWidth() == 0) return;
                 int index = 0;
                 for (int i = 0; i < nav.getChildCount(); i++) {
                     if (page.equals(nav.getChildAt(i).getTag())) { index = i; break; }
@@ -325,8 +327,11 @@ final class NativeUi {
                     navIndicator.animate().translationX(target + (target >= navIndicator.getTranslationX() ? dp(3) : -dp(3)))
                             .setDuration(330)
                             .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f))
-                            .withEndAction(() -> navIndicator.animate().translationX(target).setDuration(110)
-                                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start())
+                            .withEndAction(() -> {
+                                if (indicatorToken == navAnimationToken)
+                                    navIndicator.animate().translationX(target).setDuration(110)
+                                            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                            })
                             .start();
                 }
             });
