@@ -400,7 +400,7 @@ details[open] summary{margin-bottom:8px;color:var(--accent)}
 }
 
 </style></head><body>
-<header><b class="t"><i>nx2</i>android</b><span id="ver"></span><button onclick="checkUpdate()">Update</button><button id="quit" onclick="quit()" style="display:none">Quit</button></header>
+<header><b class="t"><i>nx2</i>android</b><span id="ver"></span><button onclick="openNativeSettings()">Settings</button><button onclick="checkUpdate()">Update</button><button id="quit" onclick="quit()" style="display:none">Quit</button></header>
 <div id="ban">An update is ready. <button onclick="restart()">Restart to apply</button></div>
 <nav aria-label="Main navigation">
  <button class="on" data-t="home" aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.5 10.5 8.5-7 8.5 7v9a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 19.5z"/><path d="M9 21v-7h6v7"/></svg><span>Home</span></button>
@@ -417,7 +417,7 @@ details[open] summary{margin-bottom:8px;color:var(--accent)}
   <b style="font-size:17px">Ready to port?</b><div class="sm">Choose a game folder, inspect its files and profile, then start the Android build. Your last port settings are kept on this device.</div>
   <div class="row" style="margin-top:12px"><button class="b" onclick="tab('port')">Start a port</button><button class="b g" onclick="tab('setup')">Open setup</button></div>
  </div>
- <div class="card"><b>Quick status</b><div class="sm">Your device requirements, keys and build tools are managed separately on the Setup page. You can return here at any time without losing your selected game.</div><div class="row"><button class="b g" onclick="tab('setup');doctor()">Run setup check</button><button class="b g" onclick="tab('log')">View build activity</button></div></div>
+ <div class="card"><b>Quick status</b><div class="sm">Your device requirements, keys and build tools are managed separately on the Setup page. You can return here at any time without losing your selected game.</div><div class="row"><button class="b g" onclick="tab('setup)">Run setup check</button><button class="b g" onclick="tab('log')">View build activity</button></div></div>
  <div class="card"><b>Recent outputs</b><div class="sm" id="homeOutputs">Checking for completed ports…</div><div id="homeOutputList" class="sm"></div></div>
 </section>
 <section id="setup">
@@ -472,8 +472,9 @@ details[open] summary{margin-bottom:8px;color:var(--accent)}
 <script>
 const $=id=>document.getElementById(id),modal=$('modal'),fmodal=$('fmodal');let since=0,timer=null,raw=[];
 const escHtml=v=>String(v??'').replace(/[&<>"']/g,c=>c==='&'?'&amp;':c==='<'?'&lt;':c==='>'?'&gt;':c==='"'?'&quot;':'&#39;');
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
-function tab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==t));document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id==t))}
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(b)tab(b.dataset.t)});
+function openNativeSettings(){if(window.NX2A&&typeof NX2A.openSettings==='function')NX2A.openSettings();else alert('Native settings are available in the Android app.')}
+function tab(t){const target=$(t);if(!target||!target.matches('main>section'))return;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('on',s===target));if(t==='setup'&&typeof doctor==='function')doctor();window.scrollTo({top:0,behavior:'smooth'});}
 let sessWarned=false;
 async function api(p,o){let last;for(let i=0;i<4;i++){try{const r=await fetch(p,o?{method:'POST',body:JSON.stringify(o)}:{});
  if(r.status==403){if(!sessWarned){sessWarned=true;alert('The app session has changed (the app was restarted or updated). Close nx2android completely and open it again.')}throw new Error('forbidden')}
