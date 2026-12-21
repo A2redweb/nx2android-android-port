@@ -42,14 +42,10 @@ import java.util.concurrent.Executors;
  * no web content is rendered in the user interface.
  */
 final class NativeUi {
-    private static final int BG = Color.rgb(245, 245, 247);
-    private static final int SURFACE = Color.rgb(255, 255, 255);
-    private static final int SURFACE_2 = Color.rgb(242, 242, 247);
-    private static final int TEXT = Color.rgb(29, 29, 31);
-    private static final int MUTED = Color.rgb(110, 110, 115);
-    private static final int BLUE = Color.rgb(0, 122, 255);
-    private static final int CORAL = Color.rgb(0, 122, 255);
-    private static final int GREEN = Color.rgb(36, 138, 61);
+    private int BG, SURFACE, SURFACE_2, TEXT, MUTED, BLUE, CORAL, GREEN;
+    private String themeMode = "system", accentName = "blue";
+    private boolean glassEnabled = true, compactMode = false, reduceMotion = false, hapticsEnabled = true;
+    private android.content.SharedPreferences preferences;
     private final MainActivity activity;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3);
@@ -69,14 +65,65 @@ final class NativeUi {
     private String lastBuildOutput = "";
     private String apkPath = "", dataPath = "", dataPackage = "";
 
-    NativeUi(MainActivity activity) { this.activity = activity; }
+    NativeUi(MainActivity activity) {
+        this.activity = activity;
+        preferences = activity.getSharedPreferences("nx2a_ui_preferences", Activity.MODE_PRIVATE);
+        themeMode = preferences.getString("theme", "system");
+        accentName = preferences.getString("accent", "blue");
+        glassEnabled = preferences.getBoolean("glass", true);
+        compactMode = preferences.getBoolean("compact", false);
+        reduceMotion = preferences.getBoolean("reduce_motion", false);
+        hapticsEnabled = preferences.getBoolean("haptics", true);
+        resolvePalette();
+    }
+
+    private void resolvePalette() {
+        boolean dark = isDarkPalette();
+        BG = dark ? Color.rgb(14, 14, 16) : Color.rgb(245, 245, 247);
+        SURFACE = dark ? Color.rgb(29, 29, 31) : Color.WHITE;
+        SURFACE_2 = dark ? Color.rgb(44, 44, 46) : Color.rgb(242, 242, 247);
+        TEXT = dark ? Color.rgb(245, 245, 247) : Color.rgb(29, 29, 31);
+        MUTED = dark ? Color.rgb(161, 161, 166) : Color.rgb(110, 110, 115);
+        GREEN = dark ? Color.rgb(48, 209, 88) : Color.rgb(36, 138, 61);
+        if ("purple".equals(accentName)) BLUE = Color.rgb(175, 82, 222);
+        else if ("pink".equals(accentName)) BLUE = Color.rgb(255, 55, 95);
+        else if ("green".equals(accentName)) BLUE = Color.rgb(48, 209, 88);
+        else if ("orange".equals(accentName)) BLUE = Color.rgb(255, 149, 0);
+        else if ("teal".equals(accentName)) BLUE = Color.rgb(90, 200, 250);
+        else BLUE = Color.rgb(0, 122, 255);
+        CORAL = BLUE;
+    }
+
+    private boolean isDarkPalette() {
+        return "dark".equals(themeMode) || ("system".equals(themeMode) &&
+                (activity.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+    }
+
+    private void savePreference(String key, Object value) {
+        android.content.SharedPreferences.Editor e = preferences.edit();
+        if (value instanceof Boolean) e.putBoolean(key, (Boolean)value);
+        else e.putString(key, String.valueOf(value));
+        e.apply();
+    }
+
+    private void applyAppearance() {
+        resolvePalette();
+        if (root == null) return;
+        root.setBackgroundColor(BG);
+        Window w = activity.getWindow();
+        w.setStatusBarColor(BG); w.setNavigationBarColor(BG);
+        w.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        showPage(page);
+        updateNav();
+    }
 
     View create() {
+        resolvePalette();
         root = new FrameLayout(activity);
         root.setBackgroundColor(BG);
         Window window = activity.getWindow();
         window.setStatusBarColor(BG); window.setNavigationBarColor(BG);
-        if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell = new LinearLayout(activity);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(20), dp(12), dp(20), dp(10));
@@ -138,7 +185,7 @@ final class NativeUi {
         item.setGravity(Gravity.CENTER);
         item.setPadding(dp(8), 0, dp(8), 0);
         item.setBackground(round(Color.TRANSPARENT, 18, 0, 0));
-        item.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); showPage(id); });
+        item.setOnClickListener(v -> { if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); showPage(id); });
         nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
         item.setTag(id);
     }
@@ -156,7 +203,7 @@ final class NativeUi {
     private void showPage(String id) {
         page = id;
         updateNav();
-        pageHost.animate().alpha(0f).translationY(dp(5)).setDuration(105).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(() -> {
+        pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(5)).setDuration(reduceMotion ? 0 : 105).setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).withEndAction(() -> {
             pageHost.removeAllViews();
             if ("home".equals(id)) buildHome();
             else if ("setup".equals(id)) buildSetup();
@@ -164,8 +211,8 @@ final class NativeUi {
             else if ("device".equals(id)) buildDevice();
             else buildActivity();
             pageHost.setAlpha(0f);
-            pageHost.setTranslationY(dp(7));
-            pageHost.animate().alpha(1f).translationY(0).setDuration(260).setInterpolator(new android.view.animation.PathInterpolator(.2f,.8f,.2f,1f)).start();
+            pageHost.setTranslationY(reduceMotion ? 0 : dp(7));
+            pageHost.animate().alpha(1f).translationY(0).setDuration(reduceMotion ? 0 : 260).setInterpolator(new android.view.animation.PathInterpolator(.2f,.8f,.2f,1f)).start();
         }).start();
         if ("home".equals(id)) {
             pageTitle.setText("Good morning");
@@ -644,21 +691,123 @@ final class NativeUi {
     }
 
     private void showSettings() {
+        ScrollView scroll = new ScrollView(activity);
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(dp(22), dp(20), dp(22), dp(18));
-        body.addView(text("Appearance, service access, and app information.", 14, MUTED, false));
+        body.setPadding(dp(20), dp(14), dp(20), dp(18));
+        scroll.addView(body);
+
+        sectionTitle(body, "Appearance");
+        addSettingText(body, "Theme", "Choose how nx2android looks.");
+        addChoiceRow(body, new String[]{"System", "Light", "Dark"}, new String[]{"system", "light", "dark"}, themeMode, value -> {
+            themeMode = value; savePreference("theme", value); applyAppearance();
+        });
+        addSettingText(body, "Accent colour", "Change the app's highlight colour.");
+        addChoiceRow(body, new String[]{"Blue", "Purple", "Pink", "Green", "Orange", "Teal"}, new String[]{"blue", "purple", "pink", "green", "orange", "teal"}, accentName, value -> {
+            accentName = value; savePreference("accent", value); applyAppearance();
+        });
+
+        sectionTitle(body, "Interface");
+        addSwitch(body, "Liquid Glass navigation", glassEnabled, value -> {
+            glassEnabled = value; savePreference("glass", value); applyAppearance();
+        });
+        addSwitch(body, "Compact layout", compactMode, value -> {
+            compactMode = value; savePreference("compact", value); toast("Compact layout applies to newly opened screens.");
+        });
+        addSwitch(body, "Reduce motion", reduceMotion, value -> {
+            reduceMotion = value; savePreference("reduce_motion", value);
+        });
+        addSwitch(body, "Haptic feedback", hapticsEnabled, value -> {
+            hapticsEnabled = value; savePreference("haptics", value);
+        });
+
+        sectionTitle(body, "Porting defaults");
+        addSettingText(body, "Build preferences", "Set defaults for new ports.");
+        EditText defaultJobs = field("Parallel jobs");
+        defaultJobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        defaultJobs.setText(preferences.getString("default_jobs", "2"));
+        addTop(body, defaultJobs, 8);
+        EditText defaultOutput = field("Default output folder (optional)");
+        defaultOutput.setText(preferences.getString("default_output", ""));
+        addTop(body, defaultOutput, 8);
+        addSwitch(body, "Keep build files after completion", preferences.getBoolean("default_keep_work", false), value -> savePreference("default_keep_work", value));
+        addSwitch(body, "Confirm version-mismatch builds", preferences.getBoolean("confirm_mismatch", true), value -> savePreference("confirm_mismatch", value));
+        Button saveDefaults = primary("Save porting defaults");
+        addTop(body, saveDefaults, 10);
+        saveDefaults.setOnClickListener(v -> {
+            try {
+                int count = Integer.parseInt(defaultJobs.getText().toString().trim());
+                if (count < 1 || count > 16) { toast("Parallel jobs must be between 1 and 16"); return; }
+                savePreference("default_jobs", String.valueOf(count));
+            } catch (Exception e) { toast("Enter a valid parallel job count"); return; }
+            savePreference("default_output", defaultOutput.getText().toString().trim());
+            toast("Porting defaults saved");
+        });
+
+        sectionTitle(body, "Services");
         shizukuText = text(shizukuStatus(), 13, TEXT, false);
-        addTop(body, shizukuText, 14);
+        addTop(body, shizukuText, 4);
         Button test = pill("Test Shizuku access", false);
         Button open = pill("Open Shizuku", false);
-        Button about = pill("About nx2android", false);
-        addTop(body, test, 8); addTop(body, open, 8); addTop(body, about, 8);
+        addTop(body, test, 8); addTop(body, open, 8);
         test.setOnClickListener(v -> activity.runNativeShizukuTest());
         open.setOnClickListener(v -> activity.openShizuku());
-        about.setOnClickListener(v -> toast("nx2android · Native Android interface"));
-        new android.app.AlertDialog.Builder(activity)
-                .setTitle("Settings").setView(body).setPositiveButton("Done", null).show();
+
+        sectionTitle(body, "App");
+        addSettingText(body, "nx2android", "Native Android interface · Local porter service");
+        Button reset = pill("Reset appearance settings", false);
+        addTop(body, reset, 8);
+        reset.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
+                .setTitle("Reset appearance?")
+                .setMessage("Theme, accent and interface preferences return to defaults. Porting settings stay unchanged.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Reset", (dialog, which) -> {
+                    preferences.edit().remove("theme").remove("accent").remove("glass").remove("compact").remove("reduce_motion").remove("haptics").apply();
+                    themeMode = "system"; accentName = "blue"; glassEnabled = true; compactMode = false; reduceMotion = false; hapticsEnabled = true;
+                    applyAppearance(); toast("Appearance settings reset");
+                }).show());
+
+        new android.app.AlertDialog.Builder(activity, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("Settings").setView(scroll).setPositiveButton("Done", null).show();
+    }
+
+    private interface SettingChanged { void changed(String value); }
+    private interface ToggleChanged { void changed(boolean value); }
+
+    private void sectionTitle(LinearLayout parent, String title) {
+        TextView t = text(title, 16, TEXT, true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(20); lp.bottomMargin = dp(6); parent.addView(t, lp);
+    }
+
+    private void addSettingText(LinearLayout parent, String title, String subtitle) {
+        addTop(parent, text(title + "\\n" + subtitle, 13, MUTED, false), 4);
+    }
+
+    private void addChoiceRow(LinearLayout parent, String[] labels, String[] values, String selected, SettingChanged callback) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackground(round(SURFACE_2, 13, isDarkPalette() ? 0x55777780 : 0xFFE0E0E5, 1));
+        for (int i=0;i<labels.length;i++) {
+            final String value = values[i];
+            Button button = new Button(activity);
+            button.setText(labels[i]); button.setAllCaps(false); button.setTextSize(11);
+            boolean active = selected.equals(value);
+            button.setTextColor(active ? Color.WHITE : TEXT);
+            button.setPadding(dp(3), 0, dp(3), 0);
+            button.setMinHeight(dp(40));
+            button.setBackground(round(active ? BLUE : Color.TRANSPARENT, 10, 0, 0));
+            button.setOnClickListener(v -> callback.changed(value));
+            row.addView(button, new LinearLayout.LayoutParams(0, dp(42), 1));
+        }
+        addTop(parent, row, 7);
+    }
+
+    private void addSwitch(LinearLayout parent, String label, boolean checked, ToggleChanged callback) {
+        CheckBox box = check(label);
+        box.setChecked(checked);
+        box.setOnCheckedChangeListener((button, value) -> callback.changed(value));
+        addTop(parent, box, 5);
     }
 
     private String shizukuStatus() {
