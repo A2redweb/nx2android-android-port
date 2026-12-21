@@ -75,73 +75,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        FrameLayout root = new FrameLayout(this);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFF5F5F7, 0xFFFFFFFF, 0xFFF5F5F7}));
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(28, 48, 28, 28);
-        TextView brand = new TextView(this);
-        brand.setText("nx2android");
-        brand.setTextColor(0xFF007AFF);
-        brand.setTextSize(15);
-        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        col.addView(brand);
-        TextView title = new TextView(this);
-        title.setText("Getting your phone ready");
-        title.setTextColor(0xFF1D1D1F);
-        title.setTextSize(27);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setPadding(0, 24, 0, 8);
-        col.addView(title);
-        TextView subtitle = new TextView(this);
-        subtitle.setText("The first launch prepares the Linux environment and downloads the tools needed to build Android ports. This only happens once.");
-        subtitle.setTextColor(0xFF6E6E73);
-        subtitle.setTextSize(14);
-        subtitle.setPadding(0, 0, 0, 24);
-        col.addView(subtitle);
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(20, 20, 20, 20);
-        GradientDrawable panelBg = new GradientDrawable();
-        panelBg.setColor(0xFFFFFFFF); panelBg.setCornerRadius(22); panelBg.setStroke(1, 0xFFE5E5EA);
-        panel.setBackground(panelBg);
-        TextView panelTitle = new TextView(this);
-        panelTitle.setText("Preparing nx2android"); panelTitle.setTextColor(0xFF1D1D1F); panelTitle.setTextSize(16); panelTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        panel.addView(panelTitle);
-        setupStage = new TextView(this);
-        setupStage.setText("Starting setup…"); setupStage.setTextColor(0xFF6E6E73); setupStage.setTextSize(13); setupStage.setPadding(0, 10, 0, 16);
-        panel.addView(setupStage);
-        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xFF007AFF));
-        panel.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 7));
-        TextView hint = new TextView(this);
-        hint.setText("Keep the app open and stay connected to the internet. Setup can take around 10 minutes."); hint.setTextColor(0xFF6E6E73); hint.setTextSize(12); hint.setPadding(0, 14, 0, 0);
-        panel.addView(hint);
-        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); panelLp.bottomMargin = 18;
-        col.addView(panel, panelLp);
-        scroll = new ScrollView(this);
-        scroll.setVisibility(View.GONE);
-        logView = new TextView(this); logView.setTextColor(0xFF424245); logView.setTextSize(11); logView.setTypeface(Typeface.MONOSPACE); logView.setPadding(14, 14, 14, 14);
-        scroll.addView(logView);
-        col.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        TextView toggle = new TextView(this);
-        toggle.setText("Show technical log  +"); toggle.setTextColor(0xFF007AFF); toggle.setTextSize(13); toggle.setPadding(2, 8, 2, 10);
-        toggle.setOnClickListener(v -> { boolean show = scroll.getVisibility() != View.VISIBLE; scroll.setVisibility(show ? View.VISIBLE : View.GONE); toggle.setText(show ? "Hide technical log  −" : "Show technical log  +"); });
-        col.addView(toggle);
-        LinearLayout bar = new LinearLayout(this);
-        Button copy = new Button(this); copy.setText("Copy log");
-        copy.setOnClickListener(v -> { ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("nx2android log", ProotService.snapshot())); Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show(); });
-        Button retry = new Button(this); retry.setText("Retry setup");
-        retry.setOnClickListener(v -> { Intent i = new Intent(this, ProotService.class); stopService(i); startForegroundService(i); });
-        bar.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        bar.addView(retry, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        col.addView(bar);
-        root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        setupRoot = root;
-        setContentView(root);
+        setupRoot = createStartupScreen();
+        setContentView(setupRoot);
         nativeUi = new NativeUi(this);
 
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
@@ -157,6 +92,216 @@ public class MainActivity extends Activity {
             askBattery();
         }
         h.post(tick);
+    }
+
+
+    /**
+     * First-install onboarding. Once the Python environment marker exists, later
+     * launches use a compact startup screen instead of replaying first-run setup.
+     */
+    private View createStartupScreen() {
+        File marker = new File(new File(new File(getFilesDir(), "ubuntu"), "root"), ".nx2a_setup");
+        boolean firstRun = !marker.isFile();
+        float density = getResources().getDisplayMetrics().density;
+        int p = (int) (density + 0.5f);
+        int bg = 0xFFF5F6FA, ink = 0xFF20212A, muted = 0xFF747887;
+        int accent = 0xFF625BEE;
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(bg);
+
+        ScrollView outer = new ScrollView(this);
+        outer.setFillViewport(true);
+        outer.setClipToPadding(false);
+        outer.setVerticalScrollBarEnabled(false);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        content.setPadding(26*p, 34*p, 26*p, 24*p);
+        outer.addView(content, new ScrollView.LayoutParams(-1, -1));
+        root.addView(outer, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout brandRow = new LinearLayout(this);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView mark = new TextView(this);
+        mark.setText("nx");
+        mark.setTextColor(0xFFFFFFFF);
+        mark.setTextSize(21);
+        mark.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        mark.setGravity(Gravity.CENTER);
+        GradientDrawable markBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF8178FF, accent});
+        markBg.setCornerRadius(18*p);
+        mark.setBackground(markBg);
+        brandRow.addView(mark, new LinearLayout.LayoutParams(54*p, 54*p));
+        TextView brand = new TextView(this);
+        brand.setText("nx2android");
+        brand.setTextColor(ink);
+        brand.setTextSize(17);
+        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(-2, -2);
+        brandLp.leftMargin = 13*p;
+        brandRow.addView(brand, brandLp);
+        content.addView(brandRow);
+
+        TextView title = new TextView(this);
+        title.setText(firstRun ? "let’s get your\nbuild environment ready" : "starting nx2android");
+        title.setTextColor(ink);
+        title.setTextSize(firstRun ? 29 : 27);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setLetterSpacing(-0.035f);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
+        titleLp.topMargin = 30*p;
+        content.addView(title, titleLp);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText(firstRun
+                ? "We’re preparing the Linux environment and installing Python and the tools needed to build Android ports. This only happens once."
+                : "Loading your build environment and starting the local services.");
+        subtitle.setTextColor(muted);
+        subtitle.setTextSize(14);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setLineSpacing(3*p, 1f);
+        LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(-1, -2);
+        subtitleLp.topMargin = 10*p;
+        subtitleLp.bottomMargin = 25*p;
+        content.addView(subtitle, subtitleLp);
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(20*p, 20*p, 20*p, 20*p);
+        GradientDrawable panelBg = new GradientDrawable();
+        panelBg.setColor(0xFFFFFFFF);
+        panelBg.setCornerRadius(23*p);
+        panelBg.setStroke(1*p, 0xFFE7E8EF);
+        panel.setBackground(panelBg);
+        panel.setElevation(2*p);
+        content.addView(panel, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView eyebrow = new TextView(this);
+        eyebrow.setText(firstRun ? "FIRST-TIME INSTALLATION" : "WORKSPACE");
+        eyebrow.setTextColor(accent);
+        eyebrow.setTextSize(10);
+        eyebrow.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        eyebrow.setLetterSpacing(0.12f);
+        panel.addView(eyebrow);
+
+        TextView panelTitle = new TextView(this);
+        panelTitle.setText(firstRun ? "Preparing your workspace" : "Opening your workspace");
+        panelTitle.setTextColor(ink);
+        panelTitle.setTextSize(18);
+        panelTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        LinearLayout.LayoutParams panelTitleLp = new LinearLayout.LayoutParams(-1, -2);
+        panelTitleLp.topMargin = 8*p;
+        panel.addView(panelTitle, panelTitleLp);
+
+        setupStage = new TextView(this);
+        setupStage.setText(firstRun ? "Starting setup…" : "Starting services…");
+        setupStage.setTextColor(muted);
+        setupStage.setTextSize(13);
+        LinearLayout.LayoutParams stageLp = new LinearLayout.LayoutParams(-1, -2);
+        stageLp.topMargin = 8*p;
+        stageLp.bottomMargin = 16*p;
+        panel.addView(setupStage, stageLp);
+
+        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent));
+        panel.addView(progress, new LinearLayout.LayoutParams(-1, 5*p));
+
+        if (firstRun) {
+            String[][] steps = {
+                    {"01", "Prepare the Linux environment"},
+                    {"02", "Install Python and packages"},
+                    {"03", "Configure Android build tools"},
+                    {"04", "Start the nx2android workspace"}
+            };
+            for (String[] step : steps) {
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                TextView number = new TextView(this);
+                number.setText(step[0]);
+                number.setTextColor(accent);
+                number.setTextSize(11);
+                number.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+                number.setGravity(Gravity.CENTER);
+                GradientDrawable numberBg = new GradientDrawable();
+                numberBg.setColor(0xFFF0EFFF);
+                numberBg.setCornerRadius(9*p);
+                number.setBackground(numberBg);
+                row.addView(number, new LinearLayout.LayoutParams(32*p, 30*p));
+                TextView label = new TextView(this);
+                label.setText(step[1]);
+                label.setTextColor(0xFF454754);
+                label.setTextSize(12);
+                LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                labelLp.leftMargin = 11*p;
+                row.addView(label, labelLp);
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+                rowLp.topMargin = 13*p;
+                panel.addView(row, rowLp);
+            }
+        }
+
+        scroll = new ScrollView(this);
+        scroll.setVisibility(View.GONE);
+        scroll.setFillViewport(false);
+        scroll.setBackgroundColor(0xFFFFFFFF);
+        logView = new TextView(this);
+        logView.setTextColor(0xFF555968);
+        logView.setTextSize(11);
+        logView.setTypeface(Typeface.MONOSPACE);
+        logView.setPadding(14*p, 14*p, 14*p, 14*p);
+        scroll.addView(logView);
+        if (firstRun) {
+            TextView toggle = new TextView(this);
+            toggle.setText("Show technical log  +");
+            toggle.setTextColor(accent);
+            toggle.setTextSize(13);
+            toggle.setGravity(Gravity.CENTER);
+            toggle.setPadding(8*p, 16*p, 8*p, 10*p);
+            toggle.setOnClickListener(v -> {
+                boolean show = scroll.getVisibility() != View.VISIBLE;
+                scroll.setVisibility(show ? View.VISIBLE : View.GONE);
+                toggle.setText(show ? "Hide technical log  −" : "Show technical log  +");
+            });
+            content.addView(toggle);
+            LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(-1, 150*p);
+            content.addView(scroll, logLp);
+        } else {
+            scroll.setVisibility(View.GONE);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        Button copy = new Button(this);
+        copy.setText("Copy log");
+        copy.setAllCaps(false);
+        copy.setOnClickListener(v -> {
+            ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
+                    .setPrimaryClip(ClipData.newPlainText("nx2android log", ProotService.snapshot()));
+            Toast.makeText(this, "Log copied", Toast.LENGTH_SHORT).show();
+        });
+        Button retry = new Button(this);
+        retry.setText(firstRun ? "Retry setup" : "Retry startup");
+        retry.setAllCaps(false);
+        retry.setOnClickListener(v -> {
+            Intent i = new Intent(this, ProotService.class);
+            stopService(i);
+            startForegroundService(i);
+        });
+        if (firstRun) {
+            actions.addView(copy, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(firstRun ? 0 : -1, -2, firstRun ? 1f : 0f);
+        if (firstRun) retryLp.leftMargin = 8*p;
+        actions.addView(retry, retryLp);
+        LinearLayout.LayoutParams actionsLp = new LinearLayout.LayoutParams(-1, -2);
+        actionsLp.topMargin = 18*p;
+        content.addView(actions, actionsLp);
+
+        setupRoot = root;
+        return root;
     }
 
     private final Runnable tick = new Runnable() {
