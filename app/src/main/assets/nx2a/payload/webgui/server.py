@@ -800,10 +800,15 @@ class H(BaseHTTPRequestHandler):
         self.send('not found', 'text/plain', 404)
 
 
+def bootstrap_build_environment():
+    """Warm the validated porter and phone-ready .NET tools before the first build."""
+    if need_porter():
+        need_prebuilt()
+
+
 if __name__ == '__main__':
-    # Bind the local UI immediately. The initial porter clone can take a while on
-    # mobile data; do it in the background so the app becomes usable first.
-    threading.Thread(target=need_porter, name='nx2a-porter-bootstrap', daemon=True).start()
+    # Keep the UI responsive while build prerequisites are checked and warmed in background.
+    threading.Thread(target=bootstrap_build_environment, name='nx2a-build-bootstrap', daemon=True).start()
     threading.Thread(target=auto_porter, daemon=True).start()
     threading.Thread(target=adb_auto.loop, args=(ENV, lambda: not JOB['done']), daemon=True).start()
     print(f'nx2android GUI {VERSION} on 127.0.0.1:{PORT} (porter: {REPO}; initial sync in background)', flush=True)
