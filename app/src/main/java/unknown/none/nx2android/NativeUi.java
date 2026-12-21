@@ -69,7 +69,7 @@ final class NativeUi {
     private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput, defaultOutputPath;
     private CheckBox customIdentity;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
-    private TextView buildStage, buildPercent, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
+    private TextView buildStage, buildPercent, buildElapsed, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
     private ProgressBar setupProgress;
     private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
@@ -78,6 +78,8 @@ final class NativeUi {
     private Button setupEntry;
     private int since;
     private String lastBuildOutput = "";
+    private String lastBuildPrettyOutput = "";
+    private boolean showTechnicalBuildLog = false;
     private String apkPath = "", dataPath = "", dataPackage = "";
 
     NativeUi(MainActivity activity) {
@@ -635,7 +637,7 @@ final class NativeUi {
         addTop(buildOptions, text("Parallel jobs controls how many compile tasks run at the same time. More jobs can shorten build time, but use more memory. If your phone runs low on RAM, use a lower value.", 13, MUTED, false), 6);
         jobs = field("Parallel jobs (1–8)");
         jobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        jobs.setText(preferences.getString("default_jobs", "2"));
+        jobs.setText(preferences.getString("default_jobs", "3"));
         portOutput = field("Output folder override (optional)");
         portOutput.setText(preferences.getString("default_output", ""));
         addTop(buildOptions, jobs, 10);
@@ -757,6 +759,8 @@ final class NativeUi {
         progress.addView(text("Current task", 17, TEXT, true));
         buildStage = text("No active task", 14, MUTED, false);
         addTop(progress, buildStage, 8);
+        buildElapsed = text("Elapsed: —", 12, MUTED, false);
+        addTop(progress, buildElapsed, 4);
         buildPercent = text("—", 12, BLUE, true);
         addTop(progress, buildPercent, 4);
         buildProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
@@ -769,12 +773,23 @@ final class NativeUi {
 
         LinearLayout logs = card();
         logs.addView(text("Build output", 17, TEXT, true));
-        buildLog = text(lastBuildOutput.isEmpty() ? "Output will appear here when a task starts." : lastBuildOutput, 12, MUTED, false);
-        buildLog.setTypeface(Typeface.MONOSPACE);
+        buildLog = text(lastBuildPrettyOutput.isEmpty() ? "Build steps will appear here when a task starts." : (showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput), 13, MUTED, false);
         buildLog.setTextIsSelectable(true);
         addTop(logs, buildLog, 10);
+        LinearLayout logActions = new LinearLayout(activity);
+        logActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button technical = pill(showTechnicalBuildLog ? "Show clean log" : "Technical output", false);
         Button copy = pill("Copy log", false);
-        addTop(logs, copy, 10);
+        logActions.addView(technical, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, -2, 1);
+        copyLp.leftMargin = dp(8);
+        logActions.addView(copy, copyLp);
+        addTop(logs, logActions, 10);
+        technical.setOnClickListener(v -> {
+            showTechnicalBuildLog = !showTechnicalBuildLog;
+            technical.setText(showTechnicalBuildLog ? "Show clean log" : "Technical output");
+            if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
+        });
         copy.setOnClickListener(v -> {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) activity.getSystemService(Activity.CLIPBOARD_SERVICE);
             cm.setPrimaryClip(android.content.ClipData.newPlainText("nx2android log", lastBuildOutput));
@@ -966,7 +981,7 @@ final class NativeUi {
     private void submitPort(JSONObject options) {
         post("/api/port", options, result -> {
             if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
-            since = 0; lastBuildOutput = ""; showPage("activity"); toast("Port started");
+            since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; showPage("activity"); toast("Port started");
         });
     }
 
@@ -1077,6 +1092,8 @@ final class NativeUi {
         if (next < since) {          // the server started a new job; read its output from the beginning
             since = 0;
             lastBuildOutput = "";
+            lastBuildPrettyOutput = "";
+            if (buildLog != null) buildLog.setText("");
             return;
         }
         JSONArray lines = r.optJSONArray("lines");
@@ -1085,21 +1102,51 @@ final class NativeUi {
             lastBuildOutput += line + "\n";
             try {
                 JSONObject ev = new JSONObject(line);
-                if ("result".equals(ev.optString("ev"))) {
+                String type = ev.optString("ev");
+                if ("stage".equals(type)) {
+                    appendPrettyBuildLine("Stage " + ev.optInt("k") + "/" + ev.optInt("n") + " · " + ev.optString("name"));
+                } else if ("stage_end".equals(type)) {
+                    String summary = ev.optString("summary");
+                    appendPrettyBuildLine((ev.optBoolean("ok") ? "✓ " : "✕ ") + ev.optString("name") + (summary.isEmpty() ? "" : " · " + summary));
+                } else if ("say".equals(type)) {
+                    String message = ev.optString("msg").replaceAll("\\[(RED|GREEN|YELLOW|CYAN|BOLD|DIM|RESET)\\]", "").trim();
+                    if (!message.isEmpty()) appendPrettyBuildLine(message);
+                } else if ("result".equals(type)) {
                     apkPath = ev.optString("apk", "");
                     dataPath = ev.optString("data", "");
                     dataPackage = ev.optString("package", "");
+                    appendPrettyBuildLine("APK created · " + apkPath);
+                    appendPrettyBuildLine("Game data · " + dataPath);
                 }
-            } catch (Exception ignored) { }
+            } catch (Exception ignored) {
+                String lower = line.toLowerCase(java.util.Locale.ROOT);
+                if (lower.contains("error") || lower.contains("failed") || lower.contains("exception") || lower.contains("traceback") || lower.contains("could not start")) appendPrettyBuildLine("! " + line);
+                else if (line.startsWith("Preparing ready-made") || line.startsWith("downloading the porter") || line.startsWith("porter archive downloaded")) appendPrettyBuildLine(line);
+            }
         }
         since = next;
         if (lastBuildOutput.length() > 60000) lastBuildOutput = lastBuildOutput.substring(lastBuildOutput.length() - 40000);
-        if (buildLog != null) buildLog.setText(lastBuildOutput);
+        if (lastBuildPrettyOutput.length() > 20000) lastBuildPrettyOutput = lastBuildPrettyOutput.substring(lastBuildPrettyOutput.length() - 14000);
+        if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
+    }
+
+    private void appendPrettyBuildLine(String line) {
+        if (line == null || line.trim().isEmpty()) return;
+        lastBuildPrettyOutput += line.trim() + "\n";
+    }
+
+    private String elapsedLabel(double startedAt) {
+        if (startedAt <= 0) return "Elapsed: —";
+        long seconds = Math.max(0, (System.currentTimeMillis() / 1000L) - (long) startedAt);
+        long hours = seconds / 3600, minutes = (seconds % 3600) / 60, remain = seconds % 60;
+        return hours > 0 ? String.format(java.util.Locale.ROOT, "Elapsed: %d:%02d:%02d", hours, minutes, remain)
+                : String.format(java.util.Locale.ROOT, "Elapsed: %d:%02d", minutes, remain);
     }
 
     private void updateSummary(JSONObject r) {
         if (buildStage == null) return;
         boolean running = r.optBoolean("running");
+        if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
         String stage = r.optString("stage", running ? "Working…" : "No active task");
         buildStage.setText(stage);
         if (buildPercent != null) {
