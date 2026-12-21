@@ -66,7 +66,7 @@ final class NativeUi {
     private boolean polling;
     private int since;
     private String lastBuildOutput = "";
-    private String apkPath = "", dataPath = "";
+    private String apkPath = "", dataPath = "", dataPackage = "";
 
     NativeUi(MainActivity activity) { this.activity = activity; }
 
@@ -350,7 +350,7 @@ final class NativeUi {
         addTop(files, transfer, 8);
         transfer.setOnClickListener(v -> {
             if (dataPath.isEmpty()) toast("No data pack path available yet");
-            else activity.installNativeData(dataPath, "");
+            else activity.installNativeData(dataPath, dataPackage);
         });
         pageHost.addView(files);
         refreshActivity();
@@ -506,6 +506,7 @@ final class NativeUi {
                 if ("result".equals(ev.optString("ev"))) {
                     apkPath = ev.optString("apk", "");
                     dataPath = ev.optString("data", "");
+                    dataPackage = ev.optString("package", "");
                 }
             } catch (Exception ignored) { }
         }
