@@ -660,12 +660,34 @@ async function tick(){
  }catch(e){$('stage').textContent='Connection hiccup. Retrying…'}
 }
 async function cancel(){if(!nx2aJobRunning)return;if(!await ask('Stop the current task? Any unfinished work will be left incomplete.','Stop task'))return;await api('/api/cancel',{});$('stage').textContent='Stopping task…'}
+let doctorRequest=0;
+const doctorSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function doctor(){
- try{let d=await api('/api/doctor');if(d.error){$('checks').textContent=d.error;$('homeHealth').textContent='Could not check setup';return}
- let checks=d.checks||[],ready=checks.filter(c=>c.ok).length,missing=checks.filter(c=>c.required&&!c.ok);
- $('checks').innerHTML=checks.map(c=>'<div class="ck"><span class="dot '+(c.ok?'ok':c.required?'no':'opt')+'"></span><div><b>'+c.name+'</b><div class="sm">'+c.detail+(c.fix&&!c.ok?'<br>→ '+c.fix:'')+'</div></div></div>').join('');
- $('homeReady').textContent=ready+'/'+checks.length;$('homeHealth').textContent=missing.length?missing.length+' required check(s) need attention. See the checklist below for fixes.':'Your required environment checks are passing.';
- }catch(e){$('homeHealth').textContent='Setup check unavailable: '+e.message}
+ const request=++doctorRequest,box=$('checks'),home=$('homeHealth');
+ box.dataset.state='checking';
+ if(!box.querySelector('.ck'))box.textContent='Checking all 10 environment checks…';
+ home.textContent='Refreshing environment checks…';
+ try{
+  let d=await api('/api/doctor?refresh=1');
+  while(d.pending&&request===doctorRequest){
+   await doctorSleep(250);
+   d=await api('/api/doctor');
+  }
+  if(request!==doctorRequest)return;
+  if(d.error)throw new Error(d.error);
+  const checks=Array.isArray(d.checks)?d.checks:[];
+  if(checks.length!==10)throw new Error('The diagnostic returned '+checks.length+' checks. Expected all 10 checks. Please retry.');
+  const ready=checks.filter(c=>c.ok).length,missing=checks.filter(c=>c.required&&!c.ok);
+  box.innerHTML=checks.map(c=>'<div class="ck"><span class="dot '+(c.ok?'ok':c.required?'no':'opt')+'"></span><div><b>'+escHtml(c.name)+'</b><div class="sm">'+escHtml(c.detail)+(c.fix&&!c.ok?'<br>→ '+escHtml(c.fix):'')+'</div></div></div>').join('');
+  box.dataset.state='ready';
+  $('homeReady').textContent=ready+'/10';
+  home.textContent=missing.length?missing.length+' required check(s) need attention. See the checklist below for fixes.':ready+'/10 checks passed. Your required environment is ready.';
+ }catch(e){
+  if(request!==doctorRequest)return;
+  box.dataset.state='error';
+  box.textContent='Environment check failed: '+e.message;
+  home.textContent='Setup check unavailable';
+ }
 }
 async function workInfo(){let r=await api('/api/work'),size=(r.bytes/1e9).toFixed(1)+' GB',kept=((r.outputs_bytes||0)/1e9).toFixed(1)+' GB',names=(r.outputs||[]).slice(0,4).join(', ');$('workinfo').textContent=size+' of temporary work files from '+r.dirs.length+' port(s). Completed outputs inside those folders: '+kept+' GB, excluded from cleanup.'+(names?' Preserved: '+names:'');$('homeStorage').textContent=size}
 const nx2aDraft=['folder','app_name','package','jobs','vkdriver','touch','fps60','experimental','install','replace_signer','keep_work'];
