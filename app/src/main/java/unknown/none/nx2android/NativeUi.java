@@ -651,15 +651,16 @@ final class NativeUi {
         replaceSigner = check("Replace APK signer when needed");
         keepWork = check("Keep temporary build files");
         addTop(advancedBody, text("Graphics", 14, TEXT, true), 14);
+        addTop(advancedBody, text("Uses a custom Vulkan driver library for this port instead of the device default. Leave empty unless you need a specific driver.", 13, MUTED, false), 5);
         addTop(advancedBody, vulkan, 8);
         Button browseVulkan = pill("Choose Vulkan driver (.so or .zip)", false);
         addTop(advancedBody, browseVulkan, 7);
         browseVulkan.setOnClickListener(v -> activity.pickNativePath("vulkan", false));
         addTop(advancedBody, text("Compatibility", 14, TEXT, true), 9);
-        advancedBody.addView(experimental);
-        advancedBody.addView(replaceSigner);
+        advancedBody.addView(checkRow(experimental, "Allows unsupported or experimental game profiles. Compatibility and stability are not guaranteed."));
+        advancedBody.addView(checkRow(replaceSigner, "Re-signs the output APK when its existing signing configuration prevents installation."));
         addTop(advancedBody, text("Build files", 14, TEXT, true), 9);
-        advancedBody.addView(keepWork);
+        advancedBody.addView(checkRow(keepWork, "Keeps intermediate files after the port finishes. Uses additional storage and can help with troubleshooting."));
         pageHost.addView(advanced);
 
         LinearLayout action = card();
@@ -1157,10 +1158,12 @@ final class NativeUi {
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout g = sectionGroup(body, "Appearance");
-        addChoiceRow(g, "Theme", new String[]{"System", "Light", "Dark"}, new String[]{"system", "light", "dark"}, themeMode, value -> {
+        addItem(g, rowText("Theme", "System follows your device appearance. Light and Dark keep the app in the selected mode."));
+        addChoiceRow(g, " ", new String[]{"System", "Light", "Dark"}, new String[]{"system", "light", "dark"}, themeMode, value -> {
             themeMode = value; savePreference("theme", value); applyAppearance();
             dialog.dismiss(); showSettings();
         });
+        addItem(g, rowText("Accent colour", "Changes the highlight colour used for selected controls and interface accents."));
         addAccentRow(g, accentName, value -> {
             accentName = value; savePreference("accent", value); applyAppearance();
             dialog.dismiss(); showSettings();
