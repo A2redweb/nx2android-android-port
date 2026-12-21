@@ -1,6 +1,7 @@
 package unknown.none.nx2android;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -173,19 +174,22 @@ final class NativeUi {
         navContainer.setBackground(dockBackground());
         navContainer.setClipChildren(false);
         navContainer.setClipToPadding(false);
-        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        navLp.setMargins(dp(22), 0, dp(22), dp(18));
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(72), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        navLp.setMargins(dp(18), 0, dp(18), dp(14));
         root.addView(navContainer, navLp);
 
         navIndicator = new View(activity);
         navIndicator.setBackground(round(BLUE, 16, 0, 0));
         navIndicator.setElevation(0f);
-        FrameLayout.LayoutParams indicatorLp = new FrameLayout.LayoutParams(0, dp(48), Gravity.START | Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams indicatorLp = new FrameLayout.LayoutParams(0, dp(52), Gravity.TOP | Gravity.START);
+        indicatorLp.topMargin = dp(10);
         navContainer.addView(navIndicator, indicatorLp);
 
         nav = new LinearLayout(activity);
         nav.setGravity(Gravity.CENTER);
-        nav.setPadding(dp(7), dp(7), dp(7), dp(7));
+        nav.setPadding(dp(6), dp(6), dp(6), dp(6));
+        nav.setClipChildren(false);
+        nav.setClipToPadding(false);
         nav.setBackgroundColor(Color.TRANSPARENT);
         nav.setElevation(0f);
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
@@ -204,7 +208,7 @@ final class NativeUi {
         LinearLayout item = new LinearLayout(activity);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(4), dp(4), dp(4), dp(4));
+        item.setPadding(dp(2), dp(3), dp(2), dp(3));
         item.setBackground(round(Color.TRANSPARENT, 16, 0, 0));
         item.setClickable(true);
         item.setFocusable(true);
@@ -213,8 +217,8 @@ final class NativeUi {
         NavIcon glyph = new NavIcon(id);
         TextView caption = text(label, 10, MUTED, true);
         caption.setGravity(Gravity.CENTER);
-        item.addView(glyph, new LinearLayout.LayoutParams(-1, dp(25)));
-        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, dp(16));
+        item.addView(glyph, new LinearLayout.LayoutParams(-1, dp(28)));
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, dp(14));
         labelLp.topMargin = dp(1);
         item.addView(caption, labelLp);
         item.setOnClickListener(v -> {
@@ -240,7 +244,7 @@ final class NativeUi {
         @Override public void setSelected(boolean value) { super.setSelected(value); selected = value; invalidate(); }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float scale = Math.min(getWidth(), getHeight()) / 26f;
+            float scale = activity.getResources().getDisplayMetrics().density;
             canvas.save();
             canvas.translate((getWidth() - 24f * scale) / 2f, (getHeight() - 24f * scale) / 2f);
             canvas.scale(scale, scale);
@@ -313,11 +317,11 @@ final class NativeUi {
                 for (int i = 0; i < nav.getChildCount(); i++) {
                     if (page.equals(nav.getChildAt(i).getTag())) { index = i; break; }
                 }
-                float contentWidth = nav.getWidth() - nav.getPaddingLeft() - nav.getPaddingRight();
-                float itemWidth = contentWidth / (float) nav.getChildCount();
-                float target = nav.getPaddingLeft() + index * itemWidth + dp(4);
+                View selectedItem = nav.getChildAt(index);
+                if (selectedItem == null || selectedItem.getWidth() == 0) return;
+                float target = nav.getLeft() + selectedItem.getLeft() + dp(4);
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navIndicator.getLayoutParams();
-                int width = Math.max(0, Math.round(itemWidth - dp(8)));
+                int width = Math.max(0, selectedItem.getWidth() - dp(8));
                 if (lp.width != width) { lp.width = width; navIndicator.setLayoutParams(lp); }
                 navIndicator.animate().cancel();
                 if (reduceMotion || !navIndicatorInitialized) {
@@ -483,23 +487,15 @@ final class NativeUi {
         });
         pageHost.addView(identity);
 
-        LinearLayout options = card();
-        options.addView(text("Build options", 17, TEXT, true));
-        jobs = field("Parallel jobs (1–8)");
-        jobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        jobs.setText(preferences.getString("default_jobs", "2"));
-        vulkan = field("Vulkan driver override (optional)");
-        portOutput = field("Output folder override (optional)");
-        portOutput.setText(preferences.getString("default_output", ""));
-        addTop(options, text("Performance", 14, TEXT, true), 13);
-        addTop(options, jobs, 8);
-        addTop(options, text("Output", 14, TEXT, true), 15);
-        addTop(options, portOutput, 8);
+        LinearLayout quickOptions = card();
+        quickOptions.addView(text("Build preferences", 17, TEXT, true));
         touch = check("Touch controls");
+        fps60 = check("Enable 60 FPS profile");
         install = check("Install APK when finished");
-        options.addView(touch);
-        options.addView(install);
-        pageHost.addView(options);
+        quickOptions.addView(touch);
+        quickOptions.addView(fps60);
+        quickOptions.addView(install);
+        pageHost.addView(quickOptions);
 
         LinearLayout advanced = card();
         advanced.addView(text("Advanced options", 17, TEXT, true));
@@ -517,13 +513,28 @@ final class NativeUi {
             preferences.edit().putBoolean("advanced_options_open", open).apply();
         });
         advancedToggle.setText(advancedBody.getVisibility() == View.VISIBLE ? "Hide advanced options  −" : "Show advanced options  +");
-        fps60 = check("Enable 60 FPS profile");
+        LinearLayout buildOptions = new LinearLayout(activity);
+        buildOptions.setOrientation(LinearLayout.VERTICAL);
+        buildOptions.setPadding(dp(15), dp(14), dp(15), dp(14));
+        buildOptions.setBackground(round(SURFACE_2, 15, isDarkPalette() ? 0xFF48484A : 0xFFE0E0E5, 1));
+        buildOptions.addView(text("Build options", 16, TEXT, true));
+        addTop(buildOptions, text("Parallel jobs controls how many compile tasks run at the same time. More jobs can shorten build time, but use more memory. If your phone runs low on RAM, use a lower value.", 13, MUTED, false), 6);
+        jobs = field("Parallel jobs (1–8)");
+        jobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        jobs.setText(preferences.getString("default_jobs", "2"));
+        portOutput = field("Output folder override (optional)");
+        portOutput.setText(preferences.getString("default_output", ""));
+        addTop(buildOptions, jobs, 10);
+        addTop(buildOptions, text("Output folder", 13, TEXT, true), 12);
+        addTop(buildOptions, portOutput, 6);
+        advancedBody.addView(buildOptions);
+
+        vulkan = field("Vulkan driver override (optional)");
         experimental = check("Experimental port (unsupported profiles)");
         replaceSigner = check("Replace APK signer when needed");
         keepWork = check("Keep temporary build files");
-        addTop(advancedBody, text("Graphics", 14, TEXT, true), 5);
+        addTop(advancedBody, text("Graphics", 14, TEXT, true), 14);
         addTop(advancedBody, vulkan, 8);
-        advancedBody.addView(fps60);
         addTop(advancedBody, text("Compatibility", 14, TEXT, true), 9);
         advancedBody.addView(experimental);
         advancedBody.addView(replaceSigner);
