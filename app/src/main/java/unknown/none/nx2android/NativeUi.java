@@ -64,7 +64,7 @@ final class NativeUi {
     private TextView pageTitle;
     private TextView pageSubtitle;
     private String page = "home";
-    private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput;
+    private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput, defaultOutputPath;
     private CheckBox customIdentity;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
     private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText, deviceStatus, deviceOutput;
@@ -149,7 +149,7 @@ final class NativeUi {
         shell.addView(top);
 
         pageTitle = text("Good morning", 30, TEXT, true);
-        pageTitle.setLetterSpacing(-.045f);
+        pageTitle.setLetterSpacing(0f);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
         titleLp.topMargin = dp(22);
         shell.addView(pageTitle, titleLp);
@@ -437,7 +437,13 @@ final class NativeUi {
         keys = field("prod.keys path");
         output = field("Output folder");
         addTop(settings, keys, 12);
-        addTop(settings, output, 9);
+        Button browseKeys = pill("Choose prod.keys file", false);
+        addTop(settings, browseKeys, 7);
+        browseKeys.setOnClickListener(v -> activity.pickNativePath("keys", false));
+        addTop(settings, output, 12);
+        Button browseOutput = pill("Choose output folder", false);
+        addTop(settings, browseOutput, 7);
+        browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
         Button save = primary("Save preferences");
         addTop(settings, save, 13);
         save.setOnClickListener(v -> saveConfig());
@@ -527,6 +533,9 @@ final class NativeUi {
         addTop(buildOptions, jobs, 10);
         addTop(buildOptions, text("Output folder", 13, TEXT, true), 12);
         addTop(buildOptions, portOutput, 6);
+        Button browsePortOutput = pill("Choose output folder", false);
+        addTop(buildOptions, browsePortOutput, 7);
+        browsePortOutput.setOnClickListener(v -> activity.pickNativePath("port_output", true));
         advancedBody.addView(buildOptions);
 
         vulkan = field("Vulkan driver override (optional)");
@@ -535,6 +544,9 @@ final class NativeUi {
         keepWork = check("Keep temporary build files");
         addTop(advancedBody, text("Graphics", 14, TEXT, true), 14);
         addTop(advancedBody, vulkan, 8);
+        Button browseVulkan = pill("Choose Vulkan driver (.so or .zip)", false);
+        addTop(advancedBody, browseVulkan, 7);
+        browseVulkan.setOnClickListener(v -> activity.pickNativePath("vulkan", false));
         addTop(advancedBody, text("Compatibility", 14, TEXT, true), 9);
         advancedBody.addView(experimental);
         advancedBody.addView(replaceSigner);
@@ -862,6 +874,11 @@ final class NativeUi {
 
     void onPicked(String id, String path) {
         if ("folder".equals(id) && folder != null) folder.setText(path);
+        else if ("keys".equals(id) && keys != null) keys.setText(path);
+        else if ("setup_output".equals(id) && output != null) output.setText(path);
+        else if ("port_output".equals(id) && portOutput != null) portOutput.setText(path);
+        else if ("vulkan".equals(id) && vulkan != null) vulkan.setText(path);
+        else if ("default_output".equals(id) && defaultOutputPath != null) defaultOutputPath.setText(path);
     }
 
     void onDataTransfer(String message, boolean success) {
@@ -987,9 +1004,12 @@ final class NativeUi {
         defaultJobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         defaultJobs.setText(preferences.getString("default_jobs", "2"));
         addTop(body, defaultJobs, 8);
-        EditText defaultOutput = field("Default output folder (optional)");
-        defaultOutput.setText(preferences.getString("default_output", ""));
-        addTop(body, defaultOutput, 8);
+        defaultOutputPath = field("Default output folder (optional)");
+        defaultOutputPath.setText(preferences.getString("default_output", ""));
+        addTop(body, defaultOutputPath, 8);
+        Button browseDefaultOutput = pill("Choose default output folder", false);
+        addTop(body, browseDefaultOutput, 7);
+        browseDefaultOutput.setOnClickListener(v -> activity.pickNativePath("default_output", true));
         addSwitch(body, "Keep build files after completion", preferences.getBoolean("default_keep_work", false), value -> savePreference("default_keep_work", value));
         addSwitch(body, "Confirm version-mismatch builds", preferences.getBoolean("confirm_mismatch", true), value -> savePreference("confirm_mismatch", value));
         Button saveDefaults = primary("Save porting defaults");
@@ -1000,7 +1020,7 @@ final class NativeUi {
                 if (count < 1 || count > 8) { toast("Parallel jobs must be between 1 and 8"); return; }
                 savePreference("default_jobs", String.valueOf(count));
             } catch (Exception e) { toast("Enter a valid parallel job count"); return; }
-            savePreference("default_output", defaultOutput.getText().toString().trim());
+            savePreference("default_output", defaultOutputPath.getText().toString().trim());
             toast("Porting defaults saved");
         });
 
