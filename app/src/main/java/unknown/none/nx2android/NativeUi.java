@@ -430,10 +430,26 @@ final class NativeUi {
         try { inspect.put("folder", folder.getText().toString().trim()); } catch (Exception ignored) { }
         post("/api/inspect", inspect, checked -> {
             if (checked.has("error")) { toast(checked.optString("error")); return; }
-            post("/api/port", o, result -> {
-                if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
-                since = 0; lastBuildOutput = ""; showPage("activity"); toast("Port started");
-            });
+            if (checked.optBoolean("experimental") && !experimental.isChecked()) {
+                toast("No Android profile is available. Enable Experimental to attempt this port.");
+                return;
+            }
+            if (checked.optBoolean("derived")) {
+                new android.app.AlertDialog.Builder(activity)
+                        .setTitle("Version mismatch")
+                        .setMessage("This game version does not exactly match the tested profile. Some version-specific fixes may be missing. Continue?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Continue", (d, w) -> submitPort(o)).show();
+                return;
+            }
+            submitPort(o);
+        });
+    }
+
+    private void submitPort(JSONObject options) {
+        post("/api/port", options, result -> {
+            if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
+            since = 0; lastBuildOutput = ""; showPage("activity"); toast("Port started");
         });
     }
 
