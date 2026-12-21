@@ -55,7 +55,8 @@ final class NativeUi {
     private TextView pageTitle;
     private TextView pageSubtitle;
     private String page = "home";
-    private EditText folder, appName, packageName, jobs, vulkan, output, keys;
+    private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput;
+    private CheckBox customIdentity;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
     private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText, deviceStatus, deviceOutput;
     private EditText pairHost, pairCode, connectHost;
@@ -202,9 +203,11 @@ final class NativeUi {
             if (!page.equals(id)) showPage(id);
             else {
                 glyph.animate().cancel();
-                glyph.animate().translationY(-dp(3)).setDuration(110)
-                        .withEndAction(() -> glyph.animate().translationY(0).setDuration(210)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start()).start();
+                glyph.animate().cancel();
+                if (!reduceMotion) glyph.animate().scaleX(1.08f).scaleY(1.08f).setDuration(110)
+                        .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f))
+                        .withEndAction(() -> glyph.animate().scaleX(1f).scaleY(1f).setDuration(190)
+                        .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)).start()).start();
             }
         });
         nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
@@ -235,10 +238,11 @@ final class NativeUi {
                 glyph.setScaleX(1f); glyph.setScaleY(1f); glyph.setTranslationY(0f);
                 caption.setAlpha(1f);
             } else {
-                glyph.animate().scaleX(selected ? 1.13f : 1f).scaleY(selected ? 1.13f : 1f)
-                        .translationY(selected ? -dp(1) : 0).setDuration(320)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.35f)).start();
-                caption.animate().alpha(selected ? 1f : .72f).setDuration(220).start();
+                glyph.animate().scaleX(selected ? 1.06f : 1f).scaleY(selected ? 1.06f : 1f)
+                        .translationY(0).setDuration(260)
+                        .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)).start();
+                caption.animate().alpha(selected ? 1f : .68f).setDuration(200)
+                        .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)).start();
             }
         }
     }
@@ -370,18 +374,35 @@ final class NativeUi {
 
         LinearLayout identity = card();
         identity.addView(text("App identity", 17, TEXT, true));
-        appName = field("App name");
-        packageName = field("Package name");
-        addTop(identity, appName, 12);
+        identity.addView(text("Optional. Leave this off to use the game's default name and an automatically generated package ID.", 13, MUTED, false));
+        customIdentity = check("Customize app identity");
+        addTop(identity, customIdentity, 9);
+        appName = field("Display name");
+        packageName = field("Package ID (example: com.example.game)");
+        addTop(identity, appName, 8);
         addTop(identity, packageName, 8);
+        appName.setVisibility(View.GONE);
+        packageName.setVisibility(View.GONE);
+        customIdentity.setOnCheckedChangeListener((button, checked) -> {
+            appName.setVisibility(checked ? View.VISIBLE : View.GONE);
+            packageName.setVisibility(checked ? View.VISIBLE : View.GONE);
+            if (checked && appName.getText().length() == 0) appName.setHint("Display name (optional)");
+        });
         pageHost.addView(identity);
 
         LinearLayout options = card();
         options.addView(text("Build options", 17, TEXT, true));
-        jobs = field("Parallel jobs (default: 2)");
-        vulkan = field("Vulkan driver (optional)");
-        addTop(options, jobs, 12);
+        jobs = field("Parallel jobs (1–8)");
+        jobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        jobs.setText(preferences.getString("default_jobs", "2"));
+        vulkan = field("Vulkan driver override (optional)");
+        portOutput = field("Output folder override (optional)");
+        portOutput.setText(preferences.getString("default_output", ""));
+        addTop(options, text("Performance", 14, TEXT, true), 13);
+        addTop(options, jobs, 8);
         addTop(options, vulkan, 8);
+        addTop(options, text("Output", 14, TEXT, true), 15);
+        addTop(options, portOutput, 8);
         touch = check("Touch controls");
         fps60 = check("Enable 60 FPS profile");
         experimental = check("Experimental port (unsupported profiles)");
@@ -597,10 +618,18 @@ final class NativeUi {
         JSONObject o = new JSONObject();
         try {
             o.put("folder", folder.getText().toString().trim());
-            o.put("app_name", appName.getText().toString().trim());
-            o.put("package", packageName.getText().toString().trim());
-            o.put("jobs", jobs.getText().toString().trim());
+            if (customIdentity != null && customIdentity.isChecked()) {
+                if (appName.getText().length() > 0) o.put("app_name", appName.getText().toString().trim());
+                if (packageName.getText().length() > 0) o.put("package", packageName.getText().toString().trim());
+            }
+            String jobCount = jobs.getText().toString().trim();
+            if (!jobCount.isEmpty()) {
+                int count = Integer.parseInt(jobCount);
+                if (count < 1 || count > 8) { toast("Parallel jobs must be between 1 and 8"); return; }
+                o.put("jobs", count);
+            }
             o.put("vulkan_driver", vulkan.getText().toString().trim());
+            if (portOutput != null && portOutput.getText().length() > 0) o.put("out", portOutput.getText().toString().trim());
             o.put("touch", touch.isChecked()); o.put("fps60", fps60.isChecked());
             o.put("experimental", experimental.isChecked()); o.put("install", install.isChecked());
             o.put("replace_signer", replaceSigner.isChecked()); o.put("keep_work", keepWork.isChecked());
@@ -637,6 +666,18 @@ final class NativeUi {
         if (folder != null) folder.setText(p.getString("folder", ""));
         if (appName != null) appName.setText(p.getString("app_name", ""));
         if (packageName != null) packageName.setText(p.getString("package", ""));
+        if (customIdentity != null) {
+            customIdentity.setChecked(p.getBoolean("custom_identity", false));
+            appName.setVisibility(customIdentity.isChecked() ? View.VISIBLE : View.GONE);
+            packageName.setVisibility(customIdentity.isChecked() ? View.VISIBLE : View.GONE);
+            customIdentity.setOnCheckedChangeListener((button, checked) -> {
+                p.edit().putBoolean("custom_identity", checked).apply();
+                appName.setVisibility(checked ? View.VISIBLE : View.GONE);
+                packageName.setVisibility(checked ? View.VISIBLE : View.GONE);
+            });
+        }
+        if (portOutput != null) portOutput.setText(p.getString("port_output", preferences.getString("default_output", "")));
+        if (jobs != null && p.getString("jobs", null) == null) jobs.setText(preferences.getString("default_jobs", "2"));
         if (jobs != null) jobs.setText(p.getString("jobs", "2"));
         if (vulkan != null) vulkan.setText(p.getString("vulkan", ""));
         if (touch != null) touch.setChecked(p.getBoolean("touch", true));
@@ -648,6 +689,7 @@ final class NativeUi {
         if (folder != null) folder.addTextChangedListener(watcher("folder"));
         if (appName != null) appName.addTextChangedListener(watcher("app_name"));
         if (packageName != null) packageName.addTextChangedListener(watcher("package"));
+        if (portOutput != null) portOutput.addTextChangedListener(watcher("port_output"));
     }
 
     private android.text.TextWatcher watcher(String key) {
