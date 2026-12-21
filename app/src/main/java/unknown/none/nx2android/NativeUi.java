@@ -61,7 +61,8 @@ final class NativeUi {
     private String page = "home";
     private EditText folder, appName, packageName, jobs, vulkan, output, keys;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
-    private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText, deviceStatus, deviceOutput;\n    private EditText pairHost, pairCode, connectHost;
+    private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText, deviceStatus, deviceOutput;
+    private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
     private boolean polling;
     private int since;
@@ -72,7 +73,8 @@ final class NativeUi {
 
     View create() {
         root = new FrameLayout(activity);
-        root.setBackgroundColor(BG);\n        Window window = activity.getWindow();\n        window.setStatusBarColor(BG); window.setNavigationBarColor(BG);\n        if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        root.setBackgroundColor(BG);
+        Window window = activity.getWindow();\n        window.setStatusBarColor(BG); window.setNavigationBarColor(BG);\n        if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell = new LinearLayout(activity);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(20), dp(12), dp(20), dp(10));
@@ -121,7 +123,8 @@ final class NativeUi {
         addNav("home", "Home");
         addNav("setup", "Setup");
         addNav("port", "Port");
-        addNav("activity", "Activity");\n        addNav("device", "Device");
+        addNav("activity", "Activity");
+        addNav("device", "Device");
         showPage("home");
         refreshHome();
         startPolling();
@@ -157,7 +160,8 @@ final class NativeUi {
             if ("home".equals(id)) buildHome();
             else if ("setup".equals(id)) buildSetup();
             else if ("port".equals(id)) buildPort();
-            else if ("device".equals(id)) buildDevice();\n            else buildActivity();
+            else if ("device".equals(id)) buildDevice();
+            else buildActivity();
             pageHost.setAlpha(0f);
             pageHost.setTranslationY(dp(7));
             pageHost.animate().alpha(1f).translationY(0).setDuration(260).setInterpolator(new android.view.animation.PathInterpolator(.2f,.8f,.2f,1f)).start();
@@ -377,7 +381,7 @@ final class NativeUi {
             StringBuilder b = new StringBuilder();
             if (devices != null) for (int i=0;i<devices.length();i++) {
                 JSONObject d = devices.optJSONObject(i);
-                if (d != null) b.append(d.optString("serial")).append(" · ").append(d.optString("state")).append("\\n");
+                if (d != null) b.append(d.optString("serial")).append(" · ").append(d.optString("state")).append("\n");
             }
             if (result.has("error")) b.append(result.optString("error"));
             if (!result.optString("note").isEmpty()) b.append(result.optString("note"));
@@ -560,7 +564,12 @@ final class NativeUi {
         };
     }
 
-    boolean handleBack() {\n        if (!"home".equals(page)) { showPage("home"); return true; }\n        return false;\n    }\n\n    void onPicked(String id, String path) {
+    boolean handleBack() {
+        if (!"home".equals(page)) { showPage("home"); return true; }
+        return false;
+    }
+
+    void onPicked(String id, String path) {
         if ("folder".equals(id) && folder != null) folder.setText(path);
     }
 
