@@ -250,9 +250,27 @@ patch('profile overlays', 'porter/pipeline.py', 'NX2A_OVERLAY', [
 ])
 
 # 6. when the on-device host fails, keep its whole output (the grep for two words left nothing to read for exit 139)
-patch('device host log', 'porter/pipeline.py', "tail -n 30 job.log'", [
-("""f'grep -a -e DM_OODLE_JOB -e RED job.log | tail -5'""", """f'tail -n 30 job.log'"""),
-])
+# Preserve the complete device-host log on both upstream command layouts.
+_log_pipe = repo / 'porter/pipeline.py'
+if _log_pipe.is_file():
+    _lp = _log_pipe.read_text()
+    _log_marker = "tail -n 30 job.log'"
+    _log_old = "f'grep -a -e DM_OODLE_JOB -e RED job.log | tail -5'"
+    _log_new = "f'> job.log 2>&1; echo \"exit $?\"; grep -a -e DM_OODLE_JOB -e RED -e FATAL -e CRASH job.log | tail -8'"
+    _log_newer = "f'> job.log 2>&1; echo \"exit $?\"; tail -n 30 job.log'"
+    if _log_marker in _lp:
+        print('device host log: already')
+    elif _lp.count(_log_new) == 1:
+        _lp = _lp.replace(_log_new, _log_newer, 1); _log_pipe.write_text(_lp)
+        print('device host log: ok')
+    elif _lp.count(_log_old) == 1:
+        _lp = _lp.replace(_log_old, "f'tail -n 30 job.log'", 1); _log_pipe.write_text(_lp)
+        print('device host log: ok')
+    else:
+        print('device host log: skipped (upstream logging layout changed)')
+else:
+    print('device host log: skipped (pipeline.py missing)')
+
 
 # 5g. the host cuts a big memory pool into fixed 256 MB chunks and a buffer that crosses a chunk's end gets no GPU buffer (Three Houses' field model of the lead): the chunk size can be set per game (DM_VK_ZC_CHUNK_MB, a multiple of 64; 256 = upstream's)
 patch('zero-copy chunk size', 'nxnative/dm/android/gfx_vk_core.c', 'NX2A_ZCCHUNK', [
@@ -541,7 +559,7 @@ optional_patch('data pack file progress (pinned)', 'porter/datapack.py', 'NX2A_P
 
 # 5n. Give the in-game pause/settings panel a restrained iOS-style light surface:
 # system blue selection, readable dark type, quiet separators, and clear inactive controls.
-patch('in-game pause menu appearance', 'nxnative/dm/android/gfx_vk_present.c', 'NX2A_APPLE_PAUSE_UI', [
+_pause_edits = [
 ("""static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_ACCENT[4] = {255, 60, 142, 255};""",
  """static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_TEXT[4] = {29, 29, 31, 255}, C_ACCENT[4] = {0, 122, 255, 255};  // NX2A_APPLE_PAUSE_UI"""),
 ("""static const uint8_t bg[4] = {14, 14, 20, 236}, field[4] = {255, 255, 255, 30}, key[4] = {255, 255, 255, 26}, dim[4] = {200, 200, 210, 255};""",
@@ -568,7 +586,33 @@ patch('in-game pause menu appearance', 'nxnative/dm/android/gfx_vk_present.c', '
  """x == OVX_FAILED ? C_ACCENT : C_TEXT"""),
 ("""cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_WHITE);""",
  """cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_TEXT);"""),
-])
+]# The pause-menu palette is optional across upstream UI refactors. Adapt the
+# three labels whose identifiers changed in the current upstream layout.
+_pause_file = repo / 'nxnative/dm/android/gfx_vk_present.c'
+if _pause_file.is_file():
+    _gfx = _pause_file.read_text()
+    if 'NX2A_APPLE_PAUSE_UI' in _gfx:
+        print('in-game pause menu appearance: already')
+    else:
+        if _gfx.count("static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_ACCENT[4] = {255, 60, 142, 255}, C_HOT[4] = {255, 64, 48, 255};") == 1:
+            _pause_edits[0] = (
+                "static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_ACCENT[4] = {255, 60, 142, 255}, C_HOT[4] = {255, 64, 48, 255};",
+                "static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_TEXT[4] = {29, 29, 31, 255}, C_ACCENT[4] = {0, 122, 255, 255}, C_HOT[4] = {255, 64, 48, 255};  // NX2A_APPLE_PAUSE_UI")
+            _pause_edits[8] = (
+                "cv_text(target, r[0] + rh * 0.15f, cy, lbl, is, row == sel ? C_WHITE : C_DIM);",
+                "cv_text(target, r[0] + rh * 0.15f, cy, lbl, is, row == sel ? C_TEXT : C_DIM);")
+            _pause_edits[9] = (
+                "cv_text(target, x1 - cv_text_w(v, vs), cy, v, vs, C_WHITE);",
+                "cv_text(target, x1 - cv_text_w(v, vs), cy, v, vs, C_TEXT);")
+        _bad = next((old for old, new in _pause_edits if _gfx.count(old) != 1), None)
+        if _bad is None:
+            for _old, _new in _pause_edits: _gfx = _gfx.replace(_old, _new, 1)
+            _pause_file.write_text(_gfx)
+            print('in-game pause menu appearance: ok')
+        else:
+            print(f'in-game pause menu appearance: skipped (upstream UI changed: {_bad[:50]!r})')
+else:
+    print('in-game pause menu appearance: skipped (gfx_vk_present.c missing)')
 
 # Fast environment doctor: memoize discovery and overlap independent probes.
 # Fast environment doctor: cache repeated discovery and overlap independent probes.
