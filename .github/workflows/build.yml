@@ -67,6 +67,13 @@ jobs:
           mkdir -p /tmp/nx2a-upstream
           curl -fsSL "https://codeload.github.com/shirai91/nx2android/tar.gz/$SHA" | tar -xz --strip-components=1 -C /tmp/nx2a-upstream
           python3 app/src/main/assets/nx2a/payload/apply_patches.py /tmp/nx2a-upstream
+      - name: Verify payload patches against current upstream main
+        run: |
+          SHA=$(curl -fsSL -H 'Accept: application/vnd.github.sha' https://api.github.com/repos/shirai91/nx2android/commits/main)
+          mkdir -p /tmp/nx2a-upstream-main
+          curl -fsSL "https://codeload.github.com/shirai91/nx2android/tar.gz/$SHA" | tar -xz --strip-components=1 -C /tmp/nx2a-upstream-main
+          echo "Validating porter upstream $SHA"
+          python3 app/src/main/assets/nx2a/payload/apply_patches.py /tmp/nx2a-upstream-main
       - name: Build APK on every main push and pull request
         id: chg
         run: |
