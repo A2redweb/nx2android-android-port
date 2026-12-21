@@ -320,7 +320,7 @@ subprocess.run = _retry_run
 # cap an unresponsive dotnet probe so a missing SDK never freezes Setup for a minute.
 patch('fast environment doctor', 'porter/toolchain.py', 'NX2A_FAST_DOCTOR', [
 ("""import glob, importlib.util, os, re, shutil, subprocess, sys
-""", """import functools, glob, importlib.util, os, re, shutil, subprocess, sys
+""", """import concurrent.futures as _cf, functools, glob, importlib.util, os, re, shutil, subprocess, sys
 """),
 ("""def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
 """, """@functools.lru_cache(maxsize=16)   # NX2A_FAST_DOCTOR: find_dotnet and checks share one probe
@@ -332,6 +332,22 @@ def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
 ("""def _importable(m):
 """, """@functools.lru_cache(maxsize=32)   # NX2A_FAST_DOCTOR: each module is inspected once per doctor run
 def _importable(m):
+"""),
+("""    ndk, rev = find_ndk(cfg)
+""", """    # Independent filesystem/tool probes run together instead of serially on the phone.
+    with _cf.ThreadPoolExecutor(max_workers=3) as _pool:
+        _ndk_f = _pool.submit(find_ndk, cfg)
+        _dn_f = _pool.submit(find_dotnet, cfg)
+        _adb_f = _pool.submit(find_adb, cfg)
+        ndk, rev = _ndk_f.result()
+        dn = _dn_f.result()
+        adb = _adb_f.result()
+"""),
+("""    dn = find_dotnet(cfg)
+""", """    # dn was resolved in parallel above.
+"""),
+("""    adb = find_adb(cfg)
+""", """    # adb was resolved in parallel above.
 """),
 ])
 sys.exit(1 if failed else 0)
