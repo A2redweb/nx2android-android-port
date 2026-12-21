@@ -58,6 +58,7 @@ final class NativeUi {
     private FrameLayout navContainer;
     private View navIndicator;
     private boolean navIndicatorInitialized;
+    private int pageTransition;
     private TextView pageTitle;
     private TextView pageSubtitle;
     private String page = "home";
@@ -281,6 +282,7 @@ final class NativeUi {
 
     private void updateNav() {
         if (nav == null) return;
+        if (navIndicator != null) navIndicator.setBackground(round(BLUE, 16, 0, 0));
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout item = (LinearLayout) nav.getChildAt(i);
             boolean selected = page.equals(item.getTag());
@@ -309,7 +311,8 @@ final class NativeUi {
                 for (int i = 0; i < nav.getChildCount(); i++) {
                     if (page.equals(nav.getChildAt(i).getTag())) { index = i; break; }
                 }
-                float itemWidth = nav.getWidth() / (float) nav.getChildCount();
+                float contentWidth = nav.getWidth() - nav.getPaddingLeft() - nav.getPaddingRight();
+                float itemWidth = contentWidth / (float) nav.getChildCount();
                 float target = nav.getPaddingLeft() + index * itemWidth + dp(4);
                 FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) navIndicator.getLayoutParams();
                 int width = Math.max(0, Math.round(itemWidth - dp(8)));
@@ -332,9 +335,11 @@ final class NativeUi {
 
     private void showPage(String id) {
         page = id;
+        final int transition = ++pageTransition;
         updateNav();
         pageHost.animate().cancel();
         pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(10)).setDuration(reduceMotion ? 0 : 150).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).withEndAction(() -> {
+            if (root == null || transition != pageTransition) return;
             pageHost.removeAllViews();
             if ("home".equals(id)) buildHome();
             else if ("setup".equals(id)) buildSetup();
@@ -718,28 +723,42 @@ final class NativeUi {
     }
 
     private void startPort() {
-        if (folder == null || folder.getText().toString().trim().isEmpty()) { toast("Choose your game folder first"); return; }
-        JSONObject o = new JSONObject();
-        try {
-            o.put("folder", folder.getText().toString().trim());
-            if (customIdentity != null && customIdentity.isChecked()) {
-                if (appName.getText().length() > 0) o.put("app_name", appName.getText().toString().trim());
-                if (packageName.getText().length() > 0) o.put("package", packageName.getText().toString().trim());
-            }
-            String jobCount = jobs.getText().toString().trim();
-            if (!jobCount.isEmpty()) {
-                int count = Integer.parseInt(jobCount);
-                if (count < 1 || count > 8) { toast("Parallel jobs must be between 1 and 8"); return; }
-                o.put("jobs", count);
-            }
-            o.put("vulkan_driver", vulkan.getText().toString().trim());
-            if (portOutput != null && portOutput.getText().length() > 0) o.put("out", portOutput.getText().toString().trim());
-            o.put("touch", touch.isChecked()); o.put("fps60", fps60.isChecked());
-            o.put("experimental", experimental.isChecked()); o.put("install", install.isChecked());
-            o.put("replace_signer", replaceSigner.isChecked()); o.put("keep_work", keepWork.isChecked());
-        } catch (Exception ignored) { }
+        if (folder == null || folder.getText().toString().trim().isEmpty()) {
+            toast("Choose your game folder first");
+            return;
+        }
+        int jobCount = 0;
+        String jobText = jobs == null ? "" : jobs.getText().toString().trim();
+        if (!jobText.isEmpty()) {
+            try { jobCount = Integer.parseInt(jobText); }
+            catch (NumberFormatException e) { toast("Enter a valid parallel job count"); return; }
+            if (jobCount < 1 || jobCount > 8) { toast("Parallel jobs must be between 1 and 8"); return; }
+        }
+
+        JSONObject options = new JSONObject();
         JSONObject inspect = new JSONObject();
-        try { inspect.put("folder", folder.getText().toString().trim()); } catch (Exception ignored) { }
+        try {
+            String gameFolder = folder.getText().toString().trim();
+            options.put("folder", gameFolder);
+            inspect.put("folder", gameFolder);
+            if (customIdentity != null && customIdentity.isChecked()) {
+                if (appName.getText().length() > 0) options.put("app_name", appName.getText().toString().trim());
+                if (packageName.getText().length() > 0) options.put("package", packageName.getText().toString().trim());
+            }
+            if (jobCount > 0) options.put("jobs", jobCount);
+            options.put("vulkan_driver", vulkan.getText().toString().trim());
+            if (portOutput != null && portOutput.getText().length() > 0) options.put("out", portOutput.getText().toString().trim());
+            options.put("touch", touch.isChecked());
+            options.put("fps60", fps60.isChecked());
+            options.put("experimental", experimental.isChecked());
+            options.put("install", install.isChecked());
+            options.put("replace_signer", replaceSigner.isChecked());
+            options.put("keep_work", keepWork.isChecked());
+        } catch (Exception e) {
+            toast("Could not prepare port settings: " + e.getMessage());
+            return;
+        }
+
         post("/api/inspect", inspect, checked -> {
             if (checked.has("error")) { toast(checked.optString("error")); return; }
             if (checked.optBoolean("experimental") && !experimental.isChecked()) {
@@ -751,10 +770,10 @@ final class NativeUi {
                         .setTitle("Version mismatch")
                         .setMessage("This game version does not exactly match the tested profile. Some version-specific fixes may be missing. Continue?")
                         .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Continue", (d, w) -> submitPort(o)).show();
+                        .setPositiveButton("Continue", (d, w) -> submitPort(options)).show();
                 return;
             }
-            submitPort(o);
+            submitPort(options);
         });
     }
 
@@ -939,7 +958,7 @@ final class NativeUi {
         saveDefaults.setOnClickListener(v -> {
             try {
                 int count = Integer.parseInt(defaultJobs.getText().toString().trim());
-                if (count < 1 || count > 16) { toast("Parallel jobs must be between 1 and 16"); return; }
+                if (count < 1 || count > 8) { toast("Parallel jobs must be between 1 and 8"); return; }
                 savePreference("default_jobs", String.valueOf(count));
             } catch (Exception e) { toast("Enter a valid parallel job count"); return; }
             savePreference("default_output", defaultOutput.getText().toString().trim());
