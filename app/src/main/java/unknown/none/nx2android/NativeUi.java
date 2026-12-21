@@ -606,9 +606,9 @@ final class NativeUi {
         touch = check("Touch controls");
         fps60 = check("Enable 60 FPS profile");
         install = check("Install APK when finished");
-        quickOptions.addView(touch);
-        quickOptions.addView(fps60);
-        quickOptions.addView(install);
+        quickOptions.addView(checkRow(touch, "Adds on-screen controls to the ported game. Leave off if you use a controller or the game has its own touch interface."));
+        quickOptions.addView(checkRow(fps60, "Applies the 60 FPS compatibility profile when supported. It may increase heat and battery use."));
+        quickOptions.addView(checkRow(install, "Automatically installs the generated APK on this device after a successful port."));
         pageHost.addView(quickOptions);
 
         LinearLayout advanced = card();
@@ -987,7 +987,7 @@ final class NativeUi {
         if (portOutput != null) portOutput.setText(p.getString("port_output", preferences.getString("default_output", "")));
         if (jobs != null) jobs.setText(p.getString("jobs", preferences.getString("default_jobs", "2")));
         if (vulkan != null) vulkan.setText(p.getString("vulkan", ""));
-        if (touch != null) touch.setChecked(p.getBoolean("touch", true));
+        if (touch != null) touch.setChecked(p.getBoolean("touch", false));
         if (fps60 != null) fps60.setChecked(p.getBoolean("fps60", false));
         if (experimental != null) experimental.setChecked(p.getBoolean("experimental", false));
         if (install != null) install.setChecked(p.getBoolean("install", false));
@@ -999,7 +999,7 @@ final class NativeUi {
         if (portOutput != null) portOutput.addTextChangedListener(watcher("port_output"));
         if (jobs != null) jobs.addTextChangedListener(watcher("jobs"));
         if (vulkan != null) vulkan.addTextChangedListener(watcher("vulkan"));
-        persistToggle(touch, "touch", true);
+        persistToggle(touch, "touch", false);
         persistToggle(fps60, "fps60", false);
         persistToggle(experimental, "experimental", false);
         persistToggle(install, "install", false);
@@ -1167,14 +1167,14 @@ final class NativeUi {
         });
 
         g = sectionGroup(body, "Interface");
-        addSwitch(g, "Compact layout", compactMode, value -> {
+        addSwitch(g, "Compact layout", "Reduces spacing so more content fits on screen. Applies to newly opened screens.", compactMode, value -> {
             compactMode = value; savePreference("compact", value);
             toast("Compact layout applies to newly opened screens.");
         });
-        addSwitch(g, "Reduce motion", reduceMotion, value -> {
+        addSwitch(g, "Reduce motion", "Limits decorative interface movement and transitions.", reduceMotion, value -> {
             reduceMotion = value; savePreference("reduce_motion", value); updateNav();
         });
-        addSwitch(g, "Haptic feedback", hapticsEnabled, value -> {
+        addSwitch(g, "Haptic feedback", "Uses short vibrations for supported interface interactions.", hapticsEnabled, value -> {
             hapticsEnabled = value; savePreference("haptics", value);
         });
 
@@ -1185,20 +1185,20 @@ final class NativeUi {
         environment.setOnClickListener(v -> { dialog.dismiss(); showPage("setup"); });
 
         g = sectionGroup(body, "Porting defaults");
-        addItem(g, rowText("Parallel jobs", "Between 1 and 8. Used when starting a new port."));
+        addItem(g, rowText("Parallel jobs", "How many compile tasks can run at once. Higher values may finish faster but use more RAM. Used for each new port."));
         EditText defaultJobs = field("Parallel jobs");
         defaultJobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
         defaultJobs.setText(preferences.getString("default_jobs", "2"));
         addItem(g, defaultJobs);
-        addItem(g, rowText("Default output folder", "Optional. Leave empty to use the app's default folder."));
+        addItem(g, rowText("Default output folder", "Where completed APKs are saved by default. Leave empty to use the app's standard output location."));
         defaultOutputPath = field("Default output folder (optional)");
         defaultOutputPath.setText(preferences.getString("default_output", ""));
         addItem(g, defaultOutputPath);
         Button browseDefaultOutput = pill("Choose default output folder", false);
         addItem(g, browseDefaultOutput);
         browseDefaultOutput.setOnClickListener(v -> activity.pickNativePath("default_output", true));
-        addSwitch(g, "Keep build files after completion", preferences.getBoolean("default_keep_work", false), value -> savePreference("default_keep_work", value));
-        addSwitch(g, "Confirm version-mismatch builds", preferences.getBoolean("confirm_mismatch", true), value -> savePreference("confirm_mismatch", value));
+        addSwitch(g, "Keep build files after completion", "Preserves temporary source and intermediate files for troubleshooting. Uses more storage.", preferences.getBoolean("default_keep_work", false), value -> savePreference("default_keep_work", value));
+        addSwitch(g, "Confirm version-mismatch builds", "Shows a warning before continuing when the selected profile does not match the detected game version.", preferences.getBoolean("confirm_mismatch", true), value -> savePreference("confirm_mismatch", value));
         Button saveDefaults = primary("Save porting defaults");
         addItem(g, saveDefaults);
         saveDefaults.setOnClickListener(v -> {
@@ -1362,7 +1362,26 @@ final class NativeUi {
         addItem(group, col);
     }
 
+    private View checkRow(CheckBox check, String description) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.addView(check, new LinearLayout.LayoutParams(-1, -2));
+        TextView detail = text(description, 12, MUTED, false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.leftMargin = dp(30);
+        lp.topMargin = dp(-2);
+        lp.bottomMargin = dp(7);
+        row.addView(detail, lp);
+        return row;
+    }
+
     private void addSwitch(LinearLayout group, String label, boolean checked, ToggleChanged callback) {
+        addSwitch(group, label, null, checked, callback);
+    }
+
+    private void addSwitch(LinearLayout group, String label, String description, boolean checked, ToggleChanged callback) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.VERTICAL);
         android.widget.Switch toggle = new android.widget.Switch(activity);
         toggle.setText(label);
         toggle.setTextColor(TEXT);
@@ -1376,7 +1395,16 @@ final class NativeUi {
                 new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
                 new int[]{Color.rgb(52, 199, 89), isDarkPalette() ? 0xFF39393D : 0xFFE9E9EA}));
         toggle.setOnCheckedChangeListener((button, value) -> callback.changed(value));
-        addItem(group, toggle);
+        row.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
+        if (description != null) {
+            TextView detail = text(description, 13, MUTED, false);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.leftMargin = dp(2);
+            lp.topMargin = dp(2);
+            lp.bottomMargin = dp(4);
+            row.addView(detail, lp);
+        }
+        addItem(group, row);
     }
 
     private String shizukuStatus() {
