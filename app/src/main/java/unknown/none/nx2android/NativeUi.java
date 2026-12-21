@@ -560,7 +560,7 @@ final class NativeUi {
         };
     }
 
-    void onPicked(String id, String path) {
+    boolean handleBack() {\n        if (!"home".equals(page)) { showPage("home"); return true; }\n        return false;\n    }\n\n    void onPicked(String id, String path) {
         if ("folder".equals(id) && folder != null) folder.setText(path);
     }
 
