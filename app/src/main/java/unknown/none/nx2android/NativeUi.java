@@ -792,6 +792,13 @@ final class NativeUi {
 
     private void refreshDoctor() {
         get("/api/doctor", r -> {
+            if (r.optBoolean("pending")) {
+                if (healthText != null) healthText.setText("Checking build environment…");
+                if (setupSummary != null) setupSummary.setText("Checking installed components…");
+                if (setupDetails != null) setupDetails.setText("This can take a few minutes on first launch. The check is running in the background.");
+                main.postDelayed(this::refreshDoctor, 1500);
+                return;
+            }
             JSONArray checks = r.optJSONArray("checks");
             if (checks == null) {
                 String error = r.optString("error", "Setup check unavailable");
