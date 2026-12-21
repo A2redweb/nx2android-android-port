@@ -449,16 +449,48 @@ final class NativeUi {
         save.setOnClickListener(v -> saveConfig());
         pageHost.addView(settings);
 
+        LinearLayout tools = card();
+        tools.addView(text("Android build tools", 17, TEXT, true));
+        addTop(tools, text("Install the Android NDK and the compiler utilities required to build ports. Ready-made .NET components are a separate, faster install.", 13, MUTED, false), 6);
+        Button installNdk = primary("Install Android NDK + required tools");
+        Button installPrebuilt = pill("Install ready-made .NET tools", false);
+        addTop(tools, installNdk, 11);
+        addTop(tools, installPrebuilt, 8);
+        installNdk.setOnClickListener(v -> {
+            installNdk.setEnabled(false);
+            post("/api/tools", new JSONObject(), r -> {
+                installNdk.setEnabled(true);
+                if (r.optBoolean("started")) { toast("Installing Android NDK and build tools"); showPage("activity"); }
+                else toast(r.optString("error", "Another task is already running"));
+            });
+        });
+        installPrebuilt.setOnClickListener(v -> {
+            installPrebuilt.setEnabled(false);
+            post("/api/prebuilt", new JSONObject(), r -> {
+                installPrebuilt.setEnabled(true);
+                if (r.optBoolean("started")) { toast("Installing ready-made .NET tools"); showPage("activity"); }
+                else toast(r.optString("error", "Could not start ready-made tools installation"));
+            });
+        });
+        pageHost.addView(tools);
+
         LinearLayout maintenance = card();
-        maintenance.addView(text("Porter maintenance", 17, TEXT, true));
-        Button repair = pill("Repair porter installation", false);
-        Button prebuilt = pill("Install ready-made build tools", false);
+        maintenance.addView(text("Porter", 17, TEXT, true));
+        addTop(maintenance, text("Check upstream and update the porter now. This does not rebuild or delete your existing game ports.", 13, MUTED, false), 6);
+        Button updatePorter = primary("Update porter now");
         Button clean = pill("Clean temporary build files", false);
-        addTop(maintenance, repair, 10);
-        addTop(maintenance, prebuilt, 8);
+        addTop(maintenance, updatePorter, 11);
         addTop(maintenance, clean, 8);
-        repair.setOnClickListener(v -> post("/api/repair", new JSONObject(), r -> toast(r.optString("msg", "Repair finished"))));
-        prebuilt.setOnClickListener(v -> post("/api/prebuilt", new JSONObject(), r -> toast(r.optJSONArray("report") == null ? r.optString("error", "Tools ready") : "Build tools installed")));
+        updatePorter.setOnClickListener(v -> {
+            updatePorter.setEnabled(false);
+            toast("Checking for and installing the latest compatible porter…");
+            post("/api/repair", new JSONObject(), r -> {
+                updatePorter.setEnabled(true);
+                String message = r.optString("msg", r.optString("error", "Porter update finished"));
+                toast(message);
+                refreshDoctor();
+            });
+        });
         clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
         pageHost.addView(maintenance);
         loadConfig();
