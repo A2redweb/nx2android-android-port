@@ -710,12 +710,9 @@ class H(BaseHTTPRequestHandler):
             if (JOB['p'] and JOB['p'].poll() is None) or JOB.get('starting'): return self.j({'error': 'a job is running'})
             return self.j({'freed': clean_work()})
         if u.path == '/api/prebuilt':
-            if job_active(): return self.j({'error': 'A build task is running. Wait for it to finish.'}, 409)
-            if not need_porter(): return self.j({'error': 'Porter installation or patch validation failed. Repair the porter first.'}, 503)
-            with PREBUILT_LOCK: rep = prebuilt.install()
-            try: Path('/sdcard/Switch').mkdir(parents=True, exist_ok=True); Path('/sdcard/Switch/nx2android-prebuilt-report.txt').write_text('\n'.join(rep))
-            except OSError: pass
-            return self.j({'report': rep, 'state': prebuilt.state()})
+            if job_active(): return self.j({'started': False, 'error': 'A build task is running. Wait for it to finish.'}, 409)
+            if not need_porter(): return self.j({'started': False, 'error': 'Porter installation or patch validation failed. Update the porter first.'}, 503)
+            return self.j({'started': start_job([sys.executable, str(HERE.parent / 'prebuilt.py')], 'prebuilt')})
         if u.path == '/api/porter_mode':   # off (default): the porter follows upstream's newest commit; on: the version known to work (payload.json porter_good). A switch for one port, never a change for everyone
             if job_active(): return self.j({'ok': False, 'msg': 'A build task is running. Wait for it to finish before changing porter versions.'}, 409)
             with PORTER_LOCK:
