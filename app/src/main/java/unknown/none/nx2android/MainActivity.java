@@ -46,6 +46,8 @@ import java.io.InputStreamReader;
 
 public class MainActivity extends Activity {
     private WebView web;
+    private NativeUi nativeUi;
+    private View setupRoot;
     private TextView logView;
     private TextView setupStage;
     private ScrollView scroll;
@@ -144,43 +146,10 @@ public class MainActivity extends Activity {
         col.addView(bar);
         root.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        web = new WebView(this);
-        web.setVisibility(View.GONE);
-        web.setBackgroundColor(0xFF0D0D10);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        web.setWebViewClient(new WebViewClient() {
-            private boolean isLocalUi(Uri uri) {
-                return uri != null
-                        && "http".equalsIgnoreCase(uri.getScheme())
-                        && "127.0.0.1".equalsIgnoreCase(uri.getHost())
-                        && uri.getPort() == ProotService.PORT;
-            }
-
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                if (isLocalUi(uri)) return false;
-                // Never load remote pages or frames in the WebView: NX2A is a
-                // JavaScript bridge and must only be exposed to our local UI.
-                if (request.isForMainFrame() && uri != null && "https".equalsIgnoreCase(uri.getScheme())) {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
-                }
-                return true;
-            }
-
-            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                Uri uri = Uri.parse(url);
-                if (isLocalUi(uri)) return false;
-                if (uri != null && "https".equalsIgnoreCase(uri.getScheme())) {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
-                }
-                return true;
-            }
-        });
-        web.addJavascriptInterface(new Bridge(), "NX2A");
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setupRoot = root;
         setContentView(root);
+        nativeUi = new NativeUi(this);
+
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener);
         Shizuku.addBinderReceivedListener(shizukuBinderListener);
         SharedPreferences transferPrefs = getSharedPreferences("nx2a", MODE_PRIVATE);
@@ -201,11 +170,10 @@ public class MainActivity extends Activity {
             if (ProotService.ready) {
                 if (!loadedToken.equals(ProotService.token)) {
                     loadedToken = ProotService.token;
-                    web.loadUrl("http://127.0.0.1:" + ProotService.PORT + "/?t=" + loadedToken);
-                    web.setVisibility(View.VISIBLE);
+                    setContentView(nativeUi.create());
                 }
             } else {
-                if (!loadedToken.isEmpty()) { loadedToken = ""; web.setVisibility(View.GONE); }
+                if (!loadedToken.isEmpty()) { loadedToken = ""; setContentView(setupRoot); }
                 String snapshot = ProotService.snapshot();
                 if (!snapshot.equals(lastLogSnapshot)) {
                     boolean wasAtBottom = scroll.getChildCount() == 0
@@ -260,8 +228,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack();
-        else moveTaskToBack(true);
+        moveTaskToBack(true);
     }
 
     private void doInstall(String path) {
@@ -422,15 +389,13 @@ public class MainActivity extends Activity {
 
     private void dataCopyProgress(long done, long total) {
         runOnUiThread(() -> {
-            if (web == null) return;
-            web.evaluateJavascript("nx2aDataCopyProgress(" + Math.max(0, done) + "," + Math.max(0, total) + ")", null);
+            if (nativeUi != null) nativeUi.onDataTransfer("Transferring game data: " + (total > 0 ? Math.min(100, (int)(100L * done / total)) + "%" : "working…"), false);
         });
     }
 
     private void dataCopyStatus(String message, boolean success) {
         runOnUiThread(() -> {
-            if (web == null) return;
-            web.evaluateJavascript("nx2aDataCopyStatus(" + org.json.JSONObject.quote(message) + "," + success + ")", null);
+            if (nativeUi != null) nativeUi.onDataTransfer(message, success);
             Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
         });
     }
@@ -466,9 +431,20 @@ public class MainActivity extends Activity {
         if (req != 4711 || res != RESULT_OK || data == null || data.getData() == null) return;
         String p = pathOf(data.getData());
         if (p.isEmpty()) { Toast.makeText(this, "That location has no file path. Pick it from Internal storage or the SD card.", Toast.LENGTH_LONG).show(); return; }
-        web.evaluateJavascript("nx2aPicked(" + org.json.JSONObject.quote(pickId) + "," + org.json.JSONObject.quote(p) + ")", null);
+        if (nativeUi != null) nativeUi.onPicked(pickId, p);
     }
 
+
+
+    public void pickNativePath(String id, boolean dir) { startPick(id, dir); }
+    public void installNativeApk(String path) { doInstall(path); }
+    public void installNativeData(String path, String packageName) { requestDataPackCopy(path, packageName); }
+    public void runNativeShizukuTest() { runShizukuAccessTest(); }
+    public void openShizuku() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+        if (launch != null) startActivity(launch);
+        else startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/")));
+    }
 
     private void showNativeSettings() {
         String status;
