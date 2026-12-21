@@ -180,29 +180,65 @@ final class NativeUi {
     }
 
     private void addNav(String id, String label) {
-        TextView item = text(label, 12, MUTED, true);
+        LinearLayout item = new LinearLayout(activity);
+        item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
-        item.setPadding(dp(8), 0, dp(8), 0);
+        item.setPadding(dp(4), dp(4), dp(4), dp(4));
+        item.setBackground(round(Color.TRANSPARENT, 16, 0, 0));
+        item.setClickable(true);
+        item.setFocusable(true);
         item.setStateListAnimator(null);
-        item.setBackground(round(Color.TRANSPARENT, 18, 0, 0));
-        item.setOnClickListener(v -> { if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); showPage(id); });
+
+        TextView glyph = text(navGlyph(id), 21, MUTED, false);
+        glyph.setGravity(Gravity.CENTER);
+        TextView caption = text(label, 10, MUTED, true);
+        caption.setGravity(Gravity.CENTER);
+        item.addView(glyph, new LinearLayout.LayoutParams(-1, dp(25)));
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, dp(16));
+        labelLp.topMargin = dp(1);
+        item.addView(caption, labelLp);
+        item.setOnClickListener(v -> {
+            if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (!page.equals(id)) showPage(id);
+            else {
+                glyph.animate().cancel();
+                glyph.animate().translationY(-dp(3)).setDuration(110)
+                        .withEndAction(() -> glyph.animate().translationY(0).setDuration(210)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start()).start();
+            }
+        });
         nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
         item.setTag(id);
     }
 
+    private String navGlyph(String id) {
+        if ("home".equals(id)) return "⌂";
+        if ("setup".equals(id)) return "⚙";
+        if ("port".equals(id)) return "＋";
+        if ("activity".equals(id)) return "◷";
+        return "▣";
+    }
+
     private void updateNav() {
+        if (nav == null) return;
         for (int i = 0; i < nav.getChildCount(); i++) {
-            TextView v = (TextView) nav.getChildAt(i);
-            boolean selected = page.equals(v.getTag());
-            v.setTextColor(selected ? BLUE : MUTED);
-            v.setBackground(round(selected ? SURFACE_2 : Color.TRANSPARENT, 15, 0, 0));
-            v.animate().cancel();
+            LinearLayout item = (LinearLayout) nav.getChildAt(i);
+            boolean selected = page.equals(item.getTag());
+            TextView glyph = (TextView) item.getChildAt(0);
+            TextView caption = (TextView) item.getChildAt(1);
+            glyph.setTextColor(selected ? BLUE : MUTED);
+            caption.setTextColor(selected ? BLUE : MUTED);
+            item.setBackground(round(selected ? SURFACE_2 : Color.TRANSPARENT, 15, 0, 0));
+            glyph.animate().cancel();
+            caption.animate().cancel();
             if (reduceMotion) {
-                v.setScaleX(1f); v.setScaleY(1f); v.setAlpha(1f);
+                glyph.setScaleX(1f); glyph.setScaleY(1f); glyph.setTranslationY(0f);
+                caption.setAlpha(1f);
             } else {
-                v.animate().scaleX(selected ? 1.035f : .96f).scaleY(selected ? 1.035f : .96f)
-                        .alpha(selected ? 1f : .78f).setDuration(selected ? 300 : 220)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f)).start();
+                glyph.animate().scaleX(selected ? 1.13f : 1f).scaleY(selected ? 1.13f : 1f)
+                        .translationY(selected ? -dp(1) : 0).setDuration(320)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.35f)).start();
+                caption.animate().alpha(selected ? 1f : .72f).setDuration(220).start();
             }
         }
     }
@@ -773,7 +809,7 @@ final class NativeUi {
                     applyAppearance(); toast("Appearance settings reset");
                 }).show());
 
-        new android.app.AlertDialog.Builder(activity, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new android.app.AlertDialog.Builder(activity, isDarkPalette() ? android.R.style.Theme_Material_Dialog_Alert : android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("Settings").setView(scroll).setPositiveButton("Done", null).show();
     }
 
@@ -863,7 +899,8 @@ final class NativeUi {
     private LinearLayout card() {
         LinearLayout v = new LinearLayout(activity);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(dp(19), dp(18), dp(19), dp(18));
+        int inset = compactMode ? 15 : 19;
+        v.setPadding(dp(inset), dp(compactMode ? 14 : 18), dp(inset), dp(compactMode ? 14 : 18));
         v.setBackground(round(SURFACE, 20, isDarkPalette() ? 0xFF38383A : 0xFFE4E4E8, 1));
         v.setElevation(0f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
