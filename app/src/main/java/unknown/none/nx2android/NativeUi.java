@@ -67,7 +67,8 @@ final class NativeUi {
     private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput, defaultOutputPath;
     private CheckBox customIdentity;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
-    private TextView buildStage, buildPercent, buildLog, healthText, outputText, shizukuText, deviceStatus, deviceOutput;
+    private TextView buildStage, buildPercent, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
+    private ProgressBar setupProgress;
     private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
     private boolean polling;
@@ -422,45 +423,52 @@ final class NativeUi {
     }
 
     private void buildSetup() {
-        LinearLayout status = card();
-        status.addView(text("Environment health", 17, TEXT, true));
-        healthText = text("Checking required components…", 13, MUTED, false);
-        addTop(status, healthText, 8);
-        Button check = pill("Run checks again", false);
-        addTop(status, check, 12);
+        LinearLayout overview = card();
+        overview.addView(text("SETUP OVERVIEW", 11, BLUE, true));
+        TextView heading = text("Your build environment", 21, TEXT, true);
+        addTop(overview, heading, 7);
+        setupSummary = text("Checking installed components…", 14, MUTED, false);
+        addTop(overview, setupSummary, 7);
+        setupProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        setupProgress.setMax(1000);
+        addTop(overview, setupProgress, 10);
+        setupDetails = text("Setup checks are loading.", 13, MUTED, false);
+        addTop(overview, setupDetails, 8);
+        Button check = primary("Check setup again");
+        addTop(overview, check, 13);
         check.setOnClickListener(v -> refreshDoctor());
-        pageHost.addView(status);
+        pageHost.addView(overview);
 
-        LinearLayout settings = card();
-        settings.addView(text("Build preferences", 17, TEXT, true));
-        settings.addView(text("These settings are used by the porter itself.", 13, MUTED, false));
-        keys = field("prod.keys path");
-        output = field("Output folder");
-        addTop(settings, keys, 12);
-        Button browseKeys = pill("Choose prod.keys file", false);
-        addTop(settings, browseKeys, 7);
+        LinearLayout config = card();
+        config.addView(text("Game configuration", 17, TEXT, true));
+        addTop(config, text("Set the paths used by the porter. These remain available even after setup is complete.", 13, MUTED, false), 5);
+        keys = field("prod.keys file path");
+        output = field("Default output folder");
+        addTop(config, keys, 12);
+        Button browseKeys = pill("Browse for prod.keys", false);
+        addTop(config, browseKeys, 7);
         browseKeys.setOnClickListener(v -> activity.pickNativePath("keys", false));
-        addTop(settings, output, 12);
+        addTop(config, output, 12);
         Button browseOutput = pill("Choose output folder", false);
-        addTop(settings, browseOutput, 7);
+        addTop(config, browseOutput, 7);
         browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
-        Button save = primary("Save preferences");
-        addTop(settings, save, 13);
+        Button save = primary("Save configuration");
+        addTop(config, save, 12);
         save.setOnClickListener(v -> saveConfig());
-        pageHost.addView(settings);
+        pageHost.addView(config);
 
-        LinearLayout tools = card();
-        tools.addView(text("Android build tools", 17, TEXT, true));
-        addTop(tools, text("Install the Android NDK and the compiler utilities required to build ports. Ready-made .NET components are a separate, faster install.", 13, MUTED, false), 6);
+        LinearLayout toolchain = card();
+        toolchain.addView(text("Install build dependencies", 17, TEXT, true));
+        addTop(toolchain, text("Install the Android NDK and compiler utilities, or use the ready-made .NET tools to avoid compiling those components on-device.", 13, MUTED, false), 6);
         Button installNdk = primary("Install Android NDK + required tools");
         Button installPrebuilt = pill("Install ready-made .NET tools", false);
-        addTop(tools, installNdk, 11);
-        addTop(tools, installPrebuilt, 8);
+        addTop(toolchain, installNdk, 11);
+        addTop(toolchain, installPrebuilt, 8);
         installNdk.setOnClickListener(v -> {
             installNdk.setEnabled(false);
             post("/api/tools", new JSONObject(), r -> {
                 installNdk.setEnabled(true);
-                if (r.optBoolean("started")) { toast("Installing Android NDK and build tools"); showPage("activity"); }
+                if (r.optBoolean("started")) { toast("Installing Android build dependencies"); showPage("activity"); }
                 else toast(r.optString("error", "Another task is already running"));
             });
         });
@@ -472,28 +480,32 @@ final class NativeUi {
                 else toast(r.optString("error", "Could not start ready-made tools installation"));
             });
         });
-        pageHost.addView(tools);
+        pageHost.addView(toolchain);
 
-        LinearLayout maintenance = card();
-        maintenance.addView(text("Porter", 17, TEXT, true));
-        addTop(maintenance, text("Check upstream and update the porter now. This does not rebuild or delete your existing game ports.", 13, MUTED, false), 6);
+        LinearLayout porter = card();
+        porter.addView(text("Porter updates", 17, TEXT, true));
+        addTop(porter, text("Check upstream and install the newest compatible porter revision. Existing exported APKs are kept.", 13, MUTED, false), 6);
         Button updatePorter = primary("Update porter now");
-        Button clean = pill("Clean temporary build files", false);
-        addTop(maintenance, updatePorter, 11);
-        addTop(maintenance, clean, 8);
+        addTop(porter, updatePorter, 11);
         updatePorter.setOnClickListener(v -> {
             updatePorter.setEnabled(false);
-            toast("Checking for and installing the latest compatible porter…");
             post("/api/repair", new JSONObject(), r -> {
                 updatePorter.setEnabled(true);
-                String message = r.optString("msg", r.optString("error", "Porter update finished"));
-                toast(message);
+                toast(r.optString("msg", r.optString("error", "Porter update finished")));
                 refreshDoctor();
             });
         });
+        pageHost.addView(porter);
+
+        LinearLayout maintenance = card();
+        maintenance.addView(text("Storage maintenance", 17, TEXT, true));
+        addTop(maintenance, text("Remove temporary build files. Completed APKs and exported game data are preserved.", 13, MUTED, false), 6);
+        Button clean = pill("Clean temporary files", false);
+        addTop(maintenance, clean, 10);
         clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
         pageHost.addView(maintenance);
         loadConfig();
+        refreshDoctor();
     }
 
     private void buildPort() {
