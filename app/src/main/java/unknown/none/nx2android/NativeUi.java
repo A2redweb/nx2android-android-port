@@ -74,7 +74,9 @@ final class NativeUi {
     View create() {
         root = new FrameLayout(activity);
         root.setBackgroundColor(BG);
-        Window window = activity.getWindow();\n        window.setStatusBarColor(BG); window.setNavigationBarColor(BG);\n        if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        Window window = activity.getWindow();
+        window.setStatusBarColor(BG); window.setNavigationBarColor(BG);
+        if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell = new LinearLayout(activity);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(20), dp(12), dp(20), dp(10));
