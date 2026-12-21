@@ -36,12 +36,58 @@ def optional_patch(name, rel, marker, edits):
     patch(name, rel, marker, edits)
 
 
-# 1. the NDK's own tools are x86-64: use the system clang/glslc with the NDK sysroot, the system clang's headers and the NDK's runtime libraries
-patch('arm host build', 'nxnative/dm/android/build.py', 'NX2A_ARM_HOST', [
-("""host = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64' if sys.platform.startswith('linux') else 'darwin-x86_64'
-bin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'
-CC = str(bin_ / ('clang.exe' if os.name == 'nt' else 'clang'))
-""", """import platform as _pf, shutil as _sh, stat as _st0
+# 1. Android arm64 host compiler support. Handle current and pinned upstream layouts.
+_build = repo / 'nxnative/dm/android/build.py'
+_build_source = _build.read_text() if _build.is_file() else ''
+if 'NX2A_ARM_HOST' in _build_source:
+    print('arm host build: already')
+else:
+    _new_import = "import argparse, concurrent.futures as cf, os, platform, re, subprocess, sys"
+    _new_out = "out = Path(a.out) if a.out else DM / 'android/out' / (a.game + ('-release' if a.release else ''))"
+    _new_glslc = "GLSLC = Path(a.ndk) / 'shader-tools' / host_dir('shader-tools', 'glslc') / ('glslc.exe' if os.name == 'nt' else 'glslc')"
+    _new_strip = "subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)"
+    _new_cxx = "CXX = str(bin_ / ('clang++.exe' if os.name == 'nt' else 'clang++'))"
+    _old_host = "host = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64' if sys.platform.startswith('linux') else 'darwin-x86_64'\nbin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'\nCC = str(bin_ / ('clang.exe' if os.name == 'nt' else 'clang'))\n"
+    if all(_build_source.count(x) == 1 for x in (_new_import, _new_out, _new_glslc, _new_strip, _new_cxx)):
+        _build_source = _build_source.replace(_new_import, _new_import + "\nimport shutil as _sh, stat as _st0", 1)
+        _setup = _new_out + """
+NX2A_ARM_HOST = sys.platform.startswith('linux') and platform.machine().lower() in ('aarch64', 'arm64')
+if NX2A_ARM_HOST:
+    _sysroot = next(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/sysroot'), None)
+    _ndkres = next(iter(sorted(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/lib/clang/*'))), None)
+    _sys_clang, _sys_clangxx = _sh.which('clang'), _sh.which('clang++')
+    if not (_sysroot and _ndkres and _sys_clang and _sys_clangxx):
+        sys.exit('aarch64 host: install clang and lld; the NDK sysroot is also required')
+    _sysres = Path(subprocess.check_output([_sys_clang, '-print-resource-dir'], text=True).strip())
+    _rd = out / 'resdir'; _rd.mkdir(parents=True, exist_ok=True)
+    for _n, _t in (('include', _sysres / 'include'), ('lib', _ndkres / 'lib')):
+        _l = _rd / _n
+        if _l.is_symlink() or _l.exists():
+            if _l.is_dir() and not _l.is_symlink():
+                import shutil as _shutil
+                _shutil.rmtree(_l)
+            else:
+                _l.unlink()
+        _l.symlink_to(_t)
+    _wrap = out / 'cc-arm'
+    _wrap.write_text(f'#!/bin/sh\\nexec {_sys_clang} --sysroot={_sysroot} -resource-dir={_rd} -rtlib=compiler-rt "$@"\\n')
+    _wrap.chmod(_wrap.stat().st_mode | _st0.S_IXUSR)
+    _cxxwrap = out / 'cxx-arm'
+    _cxxwrap.write_text(f'#!/bin/sh\\nexec {_sys_clangxx} --sysroot={_sysroot} -resource-dir={_rd} -rtlib=compiler-rt "$@"\\n')
+    _cxxwrap.chmod(_cxxwrap.stat().st_mode | _st0.S_IXUSR)
+    CC = str(_wrap)"""
+        _build_source = _build_source.replace(_new_out, _setup, 1)
+        _build_source = _build_source.replace(_new_glslc, _new_glslc + "\nif NX2A_ARM_HOST: GLSLC = Path(_sh.which('glslc') or sys.exit('aarch64 host: install glslc'))", 1)
+        _build_source = _build_source.replace(_new_strip, "subprocess.run([str(_sh.which('llvm-strip') or _sh.which('llvm-strip-18') or 'strip') if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)", 1)
+        _build_source = _build_source.replace(_new_cxx, "CXX = str(_cxxwrap) if NX2A_ARM_HOST else " + _new_cxx, 1)
+        _build.write_text(_build_source)
+        print('arm host build: ok')
+        print('arm host c++: patched (adrenotools C++ compiler)')
+    elif _build_source.count(_old_host) == 1:
+        _old_glslc = "GLSLC = Path(a.ndk) / 'shader-tools' / host / ('glslc.exe' if os.name == 'nt' else 'glslc')\n"
+        _old_strip = "subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)"
+        if _build_source.count(_old_glslc) == 1 and _build_source.count(_old_strip) == 1:
+            _legacy = """import platform as _pf, shutil as _sh, stat as _st0
 NX2A_ARM_HOST = sys.platform.startswith('linux') and _pf.machine().lower() in ('aarch64', 'arm64')
 host = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64' if sys.platform.startswith('linux') else 'darwin-x86_64'
 bin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'
@@ -50,7 +96,7 @@ if NX2A_ARM_HOST:
     _sysroot = next(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/sysroot'), None)
     _ndkres = next(iter(sorted(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/lib/clang/*'))), None)
     _sys_clang = _sh.which('clang')
-    if not (_sysroot and _ndkres and _sys_clang): sys.exit('aarch64 host: need the NDK download (its sysroot) and the system clang (apt install clang lld)')
+    if not (_sysroot and _ndkres and _sys_clang): sys.exit('aarch64 host: need the NDK sysroot and system clang')
     _sysres = Path(subprocess.check_output([_sys_clang, '-print-resource-dir'], text=True).strip())
     _wd = Path(a.out if a.out else DM / 'android/out'); _wd.mkdir(parents=True, exist_ok=True)
     _rd = _wd / 'resdir'; _rd.mkdir(exist_ok=True)
@@ -62,21 +108,17 @@ if NX2A_ARM_HOST:
     _wrap.write_text(f'#!/bin/sh\\nexec {_sys_clang} --sysroot={_sysroot} -resource-dir={_rd} -rtlib=compiler-rt "$@"\\n')
     _wrap.chmod(_wrap.stat().st_mode | _st0.S_IXUSR)
     CC = str(_wrap)
-"""),
-("GLSLC = Path(a.ndk) / 'shader-tools' / host / ('glslc.exe' if os.name == 'nt' else 'glslc')\n",
- "GLSLC = Path(a.ndk) / 'shader-tools' / host / ('glslc.exe' if os.name == 'nt' else 'glslc')\nif NX2A_ARM_HOST: GLSLC = Path(_sh.which('glslc') or sys.exit('aarch64 host: apt install glslc'))\n"),
-("subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)",
- "subprocess.run([str(_sh.which('llvm-strip') or _sh.which('llvm-strip-18') or 'strip') if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)"),
-])
-
-# 1b. Some upstream revisions compile only C sources and no longer define a separate CXX command.
-_build_source = (repo / 'nxnative/dm/android/build.py').read_text() if (repo / 'nxnative/dm/android/build.py').is_file() else ''
-if 'CXX = str(bin_' in _build_source:
-    print('arm host c++: FAILED (upstream now has a separate C++ compiler path that needs a dedicated patch)')
-    failed += 1
-else:
-    print('arm host c++: not needed (this upstream build has no separate C++ compiler)')
-
+"""
+            _build_source = _build_source.replace(_old_host, _legacy, 1)
+            _build_source = _build_source.replace(_old_glslc, _old_glslc + "if NX2A_ARM_HOST: GLSLC = Path(_sh.which('glslc') or sys.exit('aarch64 host: install glslc'))\n", 1)
+            _build_source = _build_source.replace(_old_strip, "subprocess.run([str(_sh.which('llvm-strip') or _sh.which('llvm-strip-18') or 'strip') if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)", 1)
+            _build.write_text(_build_source)
+            print('arm host build: ok (legacy upstream)')
+            print('arm host c++: not needed')
+        else:
+            print('arm host build: FAILED (legacy host-tool anchors changed)'); failed += 1
+    else:
+        print('arm host build: FAILED (unsupported upstream host-tool layout)'); failed += 1
 
 # 2. every port gets the package unknownnone.nx2android.<game name> unless --package is given
 patch('package names', 'porter/pipeline.py', "'unknownnone.nx2android.'", [
@@ -111,13 +153,32 @@ patch('prebuilt extractor', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PREB
         rmtree(nx.parent); shutil.copytree(Path(os.environ['NX2A_PREBUILT']) / 'nx_extract', nx.parent); return nx
 """),
 ])
-patch('prebuilt translator', 'porter/pipeline.py', 'NX2A_PREBUILT', [
-("""        src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'
-""", """        if os.environ.get('NX2A_PREBUILT') and (Path(os.environ['NX2A_PREBUILT']) / 'dmsh_xlate' / 'dmsh_xlate').is_file():   # NX2A_PREBUILT: the app's prebuilt tools
-            return Path(os.environ['NX2A_PREBUILT']) / 'dmsh_xlate' / 'dmsh_xlate.dll', 'prebuilt'
-        src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'
-"""),
-])
+# The translator builder is top-level in current upstream and nested in the known-good pin.
+_pip = repo / 'porter/pipeline.py'
+if _pip.is_file():
+    _ps = _pip.read_text()
+    _marker = 'NX2A_PREBUILT_TRANSLATOR'
+    _anchors = ["    src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'",
+                "        src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'"]
+    _anchor = next((x for x in _anchors if _ps.count(x) == 1), None)
+    if _marker in _ps:
+        print('prebuilt translator: already')
+    elif _anchor:
+        _indent = _anchor[:len(_anchor) - len(_anchor.lstrip())]
+        _insert = _anchor + f"""
+{_indent}_prebuilt = os.environ.get('NX2A_PREBUILT')
+{_indent}_prebuilt_exe = Path(_prebuilt) / 'dmsh_xlate' / 'dmsh_xlate' if _prebuilt else None
+{_indent}_prebuilt_dll = Path(_prebuilt) / 'dmsh_xlate' / 'dmsh_xlate.dll' if _prebuilt else None
+{_indent}if _prebuilt_exe and _prebuilt_exe.is_file() and _prebuilt_dll and _prebuilt_dll.is_file(): return _prebuilt_dll, 'prebuilt'  # NX2A_PREBUILT_TRANSLATOR
+"""
+        _ps = _ps.replace(_anchor, _insert, 1)
+        _pip.write_text(_ps)
+        print('prebuilt translator: ok')
+    else:
+        print('prebuilt translator: FAILED (translator builder layout changed)'); failed += 1
+else:
+    print('prebuilt translator: FAILED (porter/pipeline.py missing)'); failed += 1
+
 patch('prebuilt dotnet check', 'porter/toolchain.py', 'NX2A_PREBUILT', [
 ("""    cfg = cfg if cfg is not None else config.load()
     if cfg.get('dotnet') and Path(cfg['dotnet']).is_file(): return Path(cfg['dotnet'])
@@ -271,21 +332,37 @@ if not _newer: patch('shader translator lines in the log', 'porter/pipeline.py',
 ])
 
 # 5j. clang / lld crash now and then inside the phone's Ubuntu (ld.lld "Segmentation fault" in realloc while linking the adrenotools libraries, Three Houses): the same command is run again, up to three times
-patch('retry crashed tools', 'nxnative/dm/android/build.py', 'NX2A_RETRY', [
-("""import argparse, concurrent.futures as cf, os, re, subprocess, sys
-""", """import argparse, concurrent.futures as cf, os, re, subprocess, sys
+# Retry only transient native compiler/linker crashes; both upstream import layouts.
+_retry_build = repo / 'nxnative/dm/android/build.py'
+if _retry_build.is_file():
+    _rs = _retry_build.read_text()
+    if 'NX2A_RETRY' in _rs:
+        print('retry crashed tools: already')
+    else:
+        _imports = ["import argparse, concurrent.futures as cf, os, platform, re, subprocess, sys",
+                    "import argparse, concurrent.futures as cf, os, re, subprocess, sys"]
+        _line = next((x for x in _imports if _rs.count(x) == 1), None)
+        if _line:
+            _retry = """
 _real_run = subprocess.run   # NX2A_RETRY
 def _retry_run(*a, **k):
     for _ in range(3):
         r = _real_run(*a, **k)
         err = getattr(r, 'stderr', None) or ''
-        if r.returncode and (r.returncode < 0 or 'Segmentation fault' in err or 'PLEASE submit a bug report' in err): print('a build tool crashed: running it again', file=sys.stderr); continue
+        if r.returncode and (r.returncode < 0 or 'Segmentation fault' in err or 'PLEASE submit a bug report' in err):
+            print('a build tool crashed: running it again', file=sys.stderr)
+            continue
         break
     return r
 subprocess.run = _retry_run
-"""),
-])
-
+"""
+            _rs = _rs.replace(_line, _line + _retry, 1)
+            _retry_build.write_text(_rs)
+            print('retry crashed tools: ok')
+        else:
+            print('retry crashed tools: FAILED (build.py import layout changed)'); failed += 1
+else:
+    print('retry crashed tools: FAILED (build.py missing)'); failed += 1
 
 # 2c. Android shared-storage cleanup
 # Android's shared-storage FUSE layer can report ENOTEMPTY while rmtree is
@@ -494,38 +571,31 @@ patch('in-game pause menu appearance', 'nxnative/dm/android/gfx_vk_present.c', '
 ])
 
 # Fast environment doctor: memoize discovery and overlap independent probes.
-patch('fast environment doctor', 'porter/toolchain.py', 'NX2A_FAST_DOCTOR', [
-("""import glob, importlib.util, os, re, shutil, subprocess, sys
-""", """import concurrent.futures as _cf, functools, glob, importlib.util, os, re, shutil, subprocess, sys
-"""),
-("""def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
-""", """@functools.lru_cache(maxsize=16)
-def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}
-"""),
-("""timeout=60)
-    except (OSError, subprocess.TimeoutExpired): return {}
-""", """timeout=6)
-    except (OSError, subprocess.TimeoutExpired): return {}
-"""),
-("""def _importable(m):
-""", """@functools.lru_cache(maxsize=32)
-def _importable(m):
-"""),
-("""    ndk, rev = find_ndk(cfg)
-""", """    with _cf.ThreadPoolExecutor(max_workers=3) as pool:
-        nf = pool.submit(find_ndk, cfg)
-        df = pool.submit(find_dotnet, cfg)
-        af = pool.submit(find_adb, cfg)
-        ndk, rev = nf.result()
-        dn = df.result()
-        adb = af.result()
-"""),
-("""    dn = find_dotnet(cfg)
-    sdks = dotnet_sdks(dn) if dn else []
-""", """    sdks = dotnet_sdks(dn) if dn else []
-"""),
-("""    adb = find_adb(cfg)
-    out.append(Check('adb', bool(adb),""", """    out.append(Check('adb', bool(adb),"""),
-])
-
+# Fast environment doctor: cache repeated discovery and overlap independent probes.
+_toolchain = repo / 'porter/toolchain.py'
+if _toolchain.is_file():
+    _ts = _toolchain.read_text()
+    if 'NX2A_FAST_DOCTOR' in _ts:
+        print('fast environment doctor: already')
+    else:
+        _edits = [
+            ("from dataclasses import dataclass, field\n", "from dataclasses import dataclass, field\n\nimport concurrent.futures as _cf, functools  # NX2A_FAST_DOCTOR\n"),
+            ("def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}\n", "@functools.lru_cache(maxsize=16)\ndef dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}\n"),
+            ("timeout=60)", "timeout=6)"),
+            ("def _importable(m):\n", "@functools.lru_cache(maxsize=32)\ndef _importable(m):\n"),
+            ("    ndk, rev = find_ndk(cfg)\n", "    with _cf.ThreadPoolExecutor(max_workers=3) as _pool:\n        _ndkf = _pool.submit(find_ndk, cfg)\n        _dnf = _pool.submit(find_dotnet, cfg)\n        _adbf = _pool.submit(find_adb, cfg)\n        ndk, rev = _ndkf.result()\n        dn = _dnf.result()\n        adb = _adbf.result()\n"),
+            ("    dn = find_dotnet(cfg)\n", ""),
+            ("    adb = find_adb(cfg)\n", ""),
+        ]
+        _bad = next((old for old, new in _edits if _ts.count(old) != 1), None)
+        if _bad is None:
+            for _old, _new in _edits: _ts = _ts.replace(_old, _new, 1)
+            _toolchain.write_text(_ts)
+            print('fast environment doctor: ok')
+        else:
+            print(f'fast environment doctor: FAILED (upstream doctor layout changed: {_bad[:50]!r})')
+            failed += 1
+else:
+    print('fast environment doctor: FAILED (porter/toolchain.py missing)')
+    failed += 1
 sys.exit(1 if failed else 0)
