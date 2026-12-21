@@ -561,7 +561,7 @@ async function tick(){const r=await api('/api/job?since='+since);since=r.next;
    else if(ev.ev=='say'&&ev.msg)$('out').textContent+=String(ev.msg).replace(/\[(RED|GREEN|YELLOW|CYAN|BOLD|DIM|RESET)\]/g,'')+'\n';
    else if(ev.ev=='result'){$('apkpath').value=ev.apk||'';$('datapath').value=ev.data||'';$('out').textContent+='Done: '+ev.apk+'\n'+ev.data+'\nPackage: '+ev.package+'\n'}
   }else $('out').textContent+=ln+'\n'}
- $('out').scrollTop=1e9;if(r.done){clearInterval(timer);$('stage').textContent=(r.code===0?'finished':'stopped (exit '+r.code+')');if(r.code!==0)details()}}
+ $('rawOut').scrollTop=1e9;$('out').scrollTop=1e9;if(r.done){clearInterval(timer);$('stage').textContent=(r.code===0?'finished':'stopped (exit '+r.code+')');if(r.code!==0)details()}}
 async function details(){
  try{
   const d=await api('/api/lastlog');
@@ -575,7 +575,7 @@ async function details(){
    if(low.includes('vulkan')||low.includes('bc texture'))hints.push('Check GPU compatibility and try a device-appropriate Vulkan driver only if you know it is compatible.');
    if(low.includes('dotnet')||low.includes('runtimeconfig'))hints.push('Run Install / check the ready-made tools from Home, then retry.');
    const t='--- '+d.file+' (last lines)\n'+tail+'\n'+(hints.length?'\nSuggested checks:\n• '+hints.join('\n• ')+'\n':'');
-   raw.push(t);$('out').textContent+='\n'+t;$('out').scrollTop=1e9;
+   raw.push(t);nx2aRawLine(t);nx2aLogLine('The porter reported a build error. Open Technical output for the detailed log.','fail');$('rawOut').scrollTop=1e9;
   }
  }catch(e){}
 }
@@ -617,6 +617,10 @@ function nx2aDataCopyStatus(message,success){
  if(success){$('pb').style.width='100%';$('buildPercent').textContent='100%';$('cpbtn').disabled=true;$('cpbtn').textContent='Data installed'}
  else $('cpbtn').disabled=false;
 }
+function nx2aLogLine(message,kind){
+ const el=document.createElement('div');el.className='build-event '+(kind||'note');el.textContent=message;$('out').appendChild(el);
+}
+function nx2aRawLine(message){$('rawOut').textContent+=message+'\n'}
 function nx2aBuildState(head,stage,frac,running,kind){
  $('buildHeadline').textContent=head;$('stage').textContent=stage||'Waiting for output…';$('buildKind').textContent=kind||'';
  $('buildBar').classList.toggle('running',!!running);$('buildBar').classList.toggle('indeterminate',running&&frac==null);
@@ -645,16 +649,35 @@ function poll(reset){
 async function tick(){
  try{
   let pair=await Promise.all([api('/api/job?since='+since),api('/api/summary')]),r=pair[0],s=pair[1];since=r.next;
-  for(let ln of r.lines){raw.push(ln);let ev=null;try{ev=JSON.parse(ln)}catch(e){}
-   if(ev&&typeof ev==='object'&&ev.ev){
-    if(ev.ev==='stage'){nx2aStageK=Number(ev.k)||0;nx2aStageN=Number(ev.n)||0;nx2aLastFrac=nx2aOverallProgress(0,nx2aStageK,nx2aStageN);$('stage').textContent='Stage '+ev.k+'/'+ev.n+': '+ev.name;$('buildHeadline').textContent=ev.name||'Building';$('pb').style.width=(100*(nx2aLastFrac||0))+'%';$('buildPercent').textContent=Math.round(100*(nx2aLastFrac||0))+'%'}
-    else if(ev.ev==='progress'&&ev.frac!=null){if(ev.k)nx2aStageK=Number(ev.k);if(ev.n)nx2aStageN=Number(ev.n);nx2aLastFrac=nx2aOverallProgress(ev.frac,nx2aStageK,nx2aStageN);$('pb').style.width=(100*nx2aLastFrac)+'%';$('buildPercent').textContent=Math.round(100*nx2aLastFrac)+'%'}
-    else if(ev.ev==='stage_end'){if(ev.k)nx2aStageK=Number(ev.k);if(ev.n)nx2aStageN=Number(ev.n);nx2aLastFrac=nx2aStageN?Math.min(1,nx2aStageK/nx2aStageN):nx2aLastFrac;$('pb').style.width=(100*(nx2aLastFrac||0))+'%';$('buildPercent').textContent=Math.round(100*(nx2aLastFrac||0))+'%';$('out').textContent+=(ev.ok?'✓ ':'✗ ')+ev.name+(ev.summary?' — '+ev.summary:'')+'\n'}
-    else if(ev.ev==='say'&&ev.msg)$('out').textContent+=String(ev.msg).replace(/\[(RED|GREEN|YELLOW|CYAN|BOLD|DIM|RESET)\]/g,'')+'\n';
-    else if(ev.ev==='result'){$('apkpath').value=ev.apk||'';$('datapath').value=ev.data||'';$('out').textContent+='Done: '+ev.apk+'\n'+ev.data+'\nPackage: '+ev.package+'\n';$('buildResult').textContent='APK: '+(ev.apk||'not reported')+'\nData: '+(ev.data||'not reported')+'\nPackage: '+(ev.package||'not reported')+'\nMoving data pack into Android/data…';if(!nx2aDataCopyStarted&&ev.data&&ev.package&&window.NX2A){nx2aDataCopyStarted=true;window.NX2A.installDataPack(ev.data,ev.package)}}
-   }else $('out').textContent+=ln+'\n';
-  }
-  if(s.running){let name=s.kind==='install'?'Installing game data':s.kind==='tools'?'Preparing build tools':'Building Android app';nx2aReadStage(s.stage);let shown=s.frac==null?nx2aLastFrac:nx2aOverallProgress(s.frac,nx2aStageK,nx2aStageN);if(shown!=null)nx2aLastFrac=shown;nx2aBuildState(name,s.stage||$('stage').textContent,shown,true,(s.kind||'').toUpperCase());$('buildElapsed').textContent='Elapsed: '+nx2aElapsed(Date.now()-nx2aJobStarted)}
+  for(let ln of r.lines){
+    raw.push(ln);nx2aRawLine(ln);let ev=null;try{ev=JSON.parse(ln)}catch(e){}
+    if(ev&&typeof ev==='object'&&ev.ev){
+     if(ev.ev==='stage'){
+      nx2aStageK=Number(ev.k)||0;nx2aStageN=Number(ev.n)||0;nx2aLastFrac=nx2aOverallProgress(0,nx2aStageK,nx2aStageN);
+      const label='Stage '+ev.k+'/'+ev.n+': '+ev.name;$('stage').textContent=label;$('buildHeadline').textContent=ev.name||'Building';$('pb').style.width=(100*(nx2aLastFrac||0))+'%';$('buildPercent').textContent=Math.round(100*(nx2aLastFrac||0))+'%';nx2aLogLine(label,'stage');
+     }else if(ev.ev==='progress'&&ev.frac!=null){
+      if(ev.k)nx2aStageK=Number(ev.k);if(ev.n)nx2aStageN=Number(ev.n);nx2aLastFrac=nx2aOverallProgress(ev.frac,nx2aStageK,nx2aStageN);$('pb').style.width=(100*nx2aLastFrac)+'%';$('buildPercent').textContent=Math.round(100*nx2aLastFrac)+'%';
+     }else if(ev.ev==='stage_end'){
+      if(ev.k)nx2aStageK=Number(ev.k);if(ev.n)nx2aStageN=Number(ev.n);nx2aLastFrac=nx2aStageN?Math.min(1,nx2aStageK/nx2aStageN):nx2aLastFrac;$('pb').style.width=(100*(nx2aLastFrac||0))+'%';$('buildPercent').textContent=Math.round(100*(nx2aLastFrac||0))+'%';
+      nx2aLogLine((ev.ok?'✓ ':'✕ ')+ev.name+(ev.summary?' · '+ev.summary:''),ev.ok?'ok':'fail');
+     }else if(ev.ev==='say'&&ev.msg){
+      const msg=String(ev.msg).replace(/\[(RED|GREEN|YELLOW|CYAN|BOLD|DIM|RESET)\]/g,'').trim();
+      if(msg)nx2aLogLine(msg,/\b(error|failed|cannot|unable)\b/i.test(msg)?'fail':/\b(warn|note|skip)\b/i.test(msg)?'note':'');
+     }else if(ev.ev==='result'){
+      $('apkpath').value=ev.apk||'';$('datapath').value=ev.data||'';
+      nx2aLogLine('APK created · '+(ev.apk||'path not reported'),'ok');
+      nx2aLogLine('Game data · '+(ev.data||'path not reported'),'note');
+      $('buildResult').textContent='APK: '+(ev.apk||'not reported')+'\nData: '+(ev.data||'not reported')+'\nPackage: '+(ev.package||'not reported')+'\nMoving data pack into Android/data…';
+      if(!nx2aDataCopyStarted&&ev.data&&ev.package&&window.NX2A){nx2aDataCopyStarted=true;window.NX2A.installDataPack(ev.data,ev.package)}
+     }
+    }else if(ln.trim()){
+     if(/\b(error|failed|exception|traceback|could not start|not found|no space left)\b/i.test(ln))nx2aLogLine(ln,'fail');
+     else if(/^(Build request accepted|Preparing porter sources|checking porter sources|porter ready|ready-made .NET tools are already active|Starting the porter process)/i.test(ln)){}
+     else if(/^(Preparing ready-made|downloading the porter|porter archive downloaded)/i.test(ln))nx2aLogLine(ln,'note');
+    }
+   }
+   if(s.started_at)nx2aJobStarted=s.started_at*1000;
+   if(s.running){let name=s.kind==='install'?'Installing game data':s.kind==='tools'?'Preparing build tools':'Building Android app';nx2aReadStage(s.stage);let shown=s.frac==null?nx2aLastFrac:nx2aOverallProgress(s.frac,nx2aStageK,nx2aStageN);if(shown!=null)nx2aLastFrac=shown;nx2aBuildState(name,s.stage||$('stage').textContent,shown,true,(s.kind||'').toUpperCase());$('buildElapsed').textContent='Elapsed: '+nx2aElapsed(Date.now()-nx2aJobStarted)}
   else if(!r.done||s.code!==null){clearInterval(timer);let ok=s.code===0;nx2aBuildState(ok?'Completed successfully':'Task stopped',ok?'Your task finished successfully.':'Exited with code '+s.code,ok?1:nx2aLastFrac,false,(s.kind||'').toUpperCase());$('buildElapsed').textContent='Elapsed: '+nx2aElapsed(Date.now()-nx2aJobStarted);if(ok){$('buildResult').textContent=$('buildResult').textContent||'Task completed. Check the output above for generated files.';if(s.kind==='port')tab('port')}else details()}
   $('out').scrollTop=1e9;
  }catch(e){$('stage').textContent='Connection hiccup. Retrying…'}
