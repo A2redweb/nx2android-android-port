@@ -69,7 +69,7 @@ final class NativeUi {
     private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput, defaultOutputPath;
     private CheckBox customIdentity;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
-    private TextView buildStage, buildPercent, buildElapsed, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
+    private TextView buildStage, buildPercent, buildElapsed, buildFiles, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
     private ProgressBar setupProgress;
     private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
@@ -761,6 +761,9 @@ final class NativeUi {
         addTop(progress, buildStage, 8);
         buildElapsed = text("Elapsed: —", 12, MUTED, false);
         addTop(progress, buildElapsed, 4);
+        buildFiles = text("Files processed: —", 12, MUTED, true);
+        buildFiles.setVisibility(View.GONE);
+        addTop(progress, buildFiles, 4);
         buildPercent = text("—", 12, BLUE, true);
         addTop(progress, buildPercent, 4);
         buildProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
@@ -1104,7 +1107,14 @@ final class NativeUi {
                 JSONObject ev = new JSONObject(line);
                 String type = ev.optString("ev");
                 if ("stage".equals(type)) {
+                    if (buildFiles != null) { buildFiles.setVisibility(View.GONE); buildFiles.setText("Files processed: —"); }
                     appendPrettyBuildLine("Stage " + ev.optInt("k") + "/" + ev.optInt("n") + " · " + ev.optString("name"));
+                } else if ("progress".equals(type)) {
+                    String unit = ev.optString("unit");
+                    if (("modules".equals(unit) || "files".equals(unit)) && buildFiles != null) {
+                        buildFiles.setText("Files processed: " + String.format(java.util.Locale.ROOT, "%,d / %,d", ev.optInt("done"), ev.optInt("total")));
+                        buildFiles.setVisibility(View.VISIBLE);
+                    }
                 } else if ("stage_end".equals(type)) {
                     String summary = ev.optString("summary");
                     appendPrettyBuildLine((ev.optBoolean("ok") ? "✓ " : "✕ ") + ev.optString("name") + (summary.isEmpty() ? "" : " · " + summary));
