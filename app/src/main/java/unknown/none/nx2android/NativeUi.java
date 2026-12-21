@@ -745,8 +745,13 @@ final class NativeUi {
     private void refreshDoctor() {
         get("/api/doctor", r -> {
             JSONArray checks = r.optJSONArray("checks");
-            if (healthText == null) return;
-            if (checks == null) { healthText.setText(r.optString("error", "Setup check unavailable")); return; }
+            if (checks == null) {
+                String error = r.optString("error", "Setup check unavailable");
+                if (healthText != null) healthText.setText(error);
+                if (setupSummary != null) setupSummary.setText(error);
+                if (setupDetails != null) setupDetails.setText("Retry the setup check in a moment.");
+                return;
+            }
             int good = 0, required = 0, missing = 0;
             StringBuilder details = new StringBuilder();
             for (int i=0;i<checks.length();i++) {
@@ -755,11 +760,17 @@ final class NativeUi {
                 boolean ok = c.optBoolean("ok"), req = c.optBoolean("required");
                 if (ok) good++;
                 if (req) { required++; if (!ok) missing++; }
-                details.append(ok ? "✓ " : req ? "• " : "○ ")
+                details.append(ok ? "✓  " : req ? "•  " : "○  ")
                         .append(c.optString("name")).append("\n")
                         .append(c.optString("detail")).append("\n\n");
             }
-            healthText.setText(good + "/" + checks.length() + " checks passing\n" + (missing == 0 ? "All required components are ready." : missing + " required check(s) need attention.") + "\n\n" + details);
+            int pct = checks.length() == 0 ? 0 : (int)(1000L * good / checks.length());
+            String state = missing == 0 ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
+            String summary = good + " of " + checks.length() + " checks passing";
+            if (healthText != null) healthText.setText(state + "\n" + summary);
+            if (setupSummary != null) setupSummary.setText(state + "\n" + summary + (missing == 0 ? "\nYou can start porting. Setup stays available whenever you need it." : "\nInstall or repair the missing components below."));
+            if (setupProgress != null) setupProgress.setProgress(pct);
+            if (setupDetails != null) setupDetails.setText(details.toString());
         });
     }
 
