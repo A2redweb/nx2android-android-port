@@ -660,6 +660,18 @@ def build_port_args(o):
     if driver == 'auto':
         cached = DRIVER_INSPECTIONS.get(str(Path(o['folder']).resolve()), {})
         driver = auto_driver_for_game(cached).get('driver', '')
+    if driver and driver != 'system':
+        source = Path(norm_path(driver)).expanduser().resolve()
+        staged_root = (GAMES / '_drivers').resolve()
+        if source.suffix.lower() == '.zip' or (source.is_file() and staged_root not in source.parents and source != staged_root):
+            driver = stage_driver(str(source))
+        elif source.suffix.lower() == '.so':
+            with source.open('rb') as stream: header = stream.read(20)
+            if len(header) < 20 or header[:4] != b'\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183:
+                raise ValueError('Selected Vulkan driver is not an arm64 ELF library.')
+            driver = str(source)
+        else:
+            raise ValueError('Choose an arm64 .so or a .zip containing one Vulkan driver.')
     if driver: a += ['--vulkan-driver', driver]
     return a
 
