@@ -14,14 +14,17 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import unknown.none.nx2android.library.LibraryManager;
+import unknown.none.nx2android.library.LibrarySearch;
 import unknown.none.nx2android.library.PortIngest;
 import unknown.none.nx2android.library.android.GameActions;
 
@@ -46,7 +49,9 @@ public final class LibraryPanel {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final LinearLayout root;
     private final TextView summary;
+    private final EditText searchInput;
     private final LinearLayout list;
+    private List<LibraryManager.GameView> allGames = new ArrayList<>();
 
     public LibraryPanel(Context ctx, LibraryManager manager, PortIngest ingest, Host host,
                         int bg, int surface, int textColor, int muted, int blue, int green, int red) {
@@ -67,8 +72,27 @@ public final class LibraryPanel {
         root.setBackgroundColor(BG);
         root.setPadding(dp(16), dp(8), dp(16), dp(24));
 
+        searchInput = new EditText(ctx);
+        searchInput.setSingleLine(true);
+        searchInput.setTextSize(15);
+        searchInput.setTextColor(TEXT);
+        searchInput.setHintTextColor(MUTED);
+        searchInput.setHint("Search games or package names");
+        searchInput.setPadding(dp(14), dp(10), dp(14), dp(10));
+        android.graphics.drawable.GradientDrawable searchBg = new android.graphics.drawable.GradientDrawable();
+        searchBg.setColor(SURFACE);
+        searchBg.setCornerRadius(dp(14));
+        searchBg.setStroke(dp(1), 0x22000000);
+        searchInput.setBackground(searchBg);
+        root.addView(searchInput, lp(0, 4, 0, 12));
+        searchInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { renderFiltered(); }
+            @Override public void afterTextChanged(android.text.Editable e) { }
+        });
+
         summary = text("", 13, MUTED, false);
-        root.addView(summary, lp(0, 4, 0, 16));
+        root.addView(summary, lp(0, 0, 0, 12));
 
         list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -90,16 +114,43 @@ public final class LibraryPanel {
     }
 
     private void render(List<LibraryManager.GameView> games) {
+        allGames = new ArrayList<>(games);
+        renderFiltered();
+    }
+
+    private void renderFiltered() {
         list.removeAllViews();
-        if (games.isEmpty()) {
+        if (allGames.isEmpty()) {
             list.addView(emptyState());
             summary.setText("No games yet");
             return;
         }
+
+        String query = searchInput.getText() == null ? "" : searchInput.getText().toString();
+        List<LibraryManager.GameView> visible = new ArrayList<>();
         long total = 0;
-        for (LibraryManager.GameView g : games) if (g.saved) total += g.sizeBytes;
-        summary.setText(games.size() + (games.size() == 1 ? " game" : " games") + " · " + formatSize(total) + " saved");
-        for (LibraryManager.GameView g : games) list.addView(row(g));
+        for (LibraryManager.GameView g : allGames) {
+            if (g.saved) total += g.sizeBytes;
+            if (LibrarySearch.matches(g.title, g.packageName, query)) visible.add(g);
+        }
+        String count = allGames.size() + (allGames.size() == 1 ? " game" : " games");
+        summary.setText(query.trim().isEmpty()
+                ? count + " · " + formatSize(total) + " saved"
+                : "Showing " + visible.size() + " of " + count);
+        if (visible.isEmpty()) {
+            list.addView(noSearchResults());
+            return;
+        }
+        for (LibraryManager.GameView g : visible) list.addView(row(g));
+    }
+
+    private View noSearchResults() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(8), dp(28), dp(8), dp(8));
+        box.addView(text("No matching games", 17, TEXT, true));
+        box.addView(text("Try another title or package name.", 14, MUTED, false));
+        return box;
     }
 
     private View emptyState() {
@@ -141,7 +192,7 @@ public final class LibraryPanel {
         card.addView(head);
 
         String detail = (g.versionName.isEmpty() ? "" : "Version " + g.versionName + " · ") + formatSize(g.sizeBytes);
-        card.addView(text(detail, 13, LABEL_2, false), lp(0, 2, 0, 10));
+        card.addView(text(detail, 13, MUTED, false), lp(0, 2, 0, 10));
 
         LinearLayout actions = new LinearLayout(ctx);
         actions.setOrientation(LinearLayout.HORIZONTAL);
