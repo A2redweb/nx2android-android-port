@@ -1257,7 +1257,7 @@ final class NativeUi {
         if (buildStage == null) return;
         boolean running = r.optBoolean("running");
         String kind = r.optString("kind", "");
-        if (currentTaskCard != null) currentTaskCard.setVisibility(running || !kind.isEmpty() ? View.VISIBLE : View.GONE);
+        if (currentTaskCard != null) currentTaskCard.setVisibility(running ? View.VISIBLE : View.GONE);
         if (!running) {
             int code = r.optInt("code", 0);
             buildStage.setText(kind.isEmpty() ? "No recent task" : (code == 0 ? "Task completed" : "Task failed · exit code " + code));
