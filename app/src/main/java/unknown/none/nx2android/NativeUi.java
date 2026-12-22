@@ -73,7 +73,7 @@ final class NativeUi {
     private TextView pageTitle;
     private TextView pageSubtitle;
     private TextView workspaceInfo;
-    private String page = "home";
+    private String page = "port";
     private TextView brandView;
     private Button settingsButton;
     private final Runnable doctorPoll = this::refreshDoctor;
@@ -1608,7 +1608,11 @@ final class NativeUi {
     }
 
     boolean handleBack() {
-        if (!"home".equals(page)) { showPage("home"); return true; }
+        // Keep first-run setup in front until the required environment is ready.
+        if ("setup".equals(page) && !setupComplete) return true;
+        // Top-level sections return to the primary Port screen. Back from Port
+        // then follows Android's normal behavior and backgrounds the activity.
+        if (!"port".equals(page)) { showPage("port"); return true; }
         return false;
     }
 
