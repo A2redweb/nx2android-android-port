@@ -163,6 +163,21 @@ public final class LibraryStore {
         return p;
     }
 
+    /** Fast listing check. Full SHA-256 verification remains mandatory before install/export. */
+    public boolean isPresentAndSizeMatches(String gameId) throws IOException {
+        if (!isSafeId(gameId)) return false;
+        Properties p = readMeta(gameId);
+        File apk = gameApk(gameId);
+        if (p == null || !apk.isFile()) return false;
+        long expected = parseLong(p.getProperty("apkSize", "-1"));
+        return expected >= 0 && apk.length() == expected;
+    }
+
+    private static long parseLong(String value) {
+        try { return value == null ? -1 : Long.parseLong(value); }
+        catch (NumberFormatException e) { return -1; }
+    }
+
     /** True only when the committed APK still matches the checksum recorded at save time. */
     public boolean verify(String gameId) throws IOException {
         if (!isSafeId(gameId)) return false;
