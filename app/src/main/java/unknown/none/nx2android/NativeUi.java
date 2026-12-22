@@ -507,92 +507,182 @@ final class NativeUi {
     }
 
     private void buildSetup() {
-        LinearLayout overview = card();
-        overview.addView(text("SETUP OVERVIEW", 11, BLUE, true));
-        TextView heading = text("Your build environment", 21, TEXT, true);
-        addTop(overview, heading, 7);
-        setupSummary = text("Checking installed components…", 14, MUTED, false);
-        addTop(overview, setupSummary, 7);
-        setupProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        setupProgress.setMax(1000);
-        addTop(overview, setupProgress, 10);
-        setupDetails = text("Setup checks are loading.", 13, MUTED, false);
-        addTop(overview, setupDetails, 8);
-        Button check = primary("Check setup again");
-        addAction(overview, check, "Runs all ten environment checks again and refreshes the results above.", 13);
-        check.setOnClickListener(v -> refreshDoctor(true));
-        pageHost.addView(overview);
+        final boolean firstRun = !setupComplete;
 
-        LinearLayout config = card();
-        config.addView(text("Game configuration", 17, TEXT, true));
-        addTop(config, text("Set the paths used by the porter. These remain available even after setup is complete.", 13, MUTED, false), 5);
-        keys = field("prod.keys file path");
-        output = field("Default output folder");
-        addTop(config, keys, 12);
-        Button browseKeys = pill("Browse for prod.keys", false);
-        addAction(config, browseKeys, "Select the actual prod.keys file. A filename by itself is not enough.", 7);
-        browseKeys.setOnClickListener(v -> activity.pickNativePath("keys", false));
-        addTop(config, output, 12);
-        Button browseOutput = pill("Choose output folder", false);
-        addAction(config, browseOutput, "Choose where completed APKs should be saved by default.", 7);
-        browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
-        Button save = primary("Save configuration");
-        addAction(config, save, "Saves both paths for future builds.", 12);
-        save.setOnClickListener(v -> saveConfig());
-        pageHost.addView(config);
+        if (firstRun) {
+            TextView eyebrow = text("WELCOME TO NX2ANDROID", 11, BLUE, true);
+            eyebrow.setLetterSpacing(.12f);
+            pageHost.addView(eyebrow);
 
-        LinearLayout toolchain = card();
-        toolchain.addView(text("Install build dependencies", 17, TEXT, true));
-        addTop(toolchain, text("The Android NDK builds native components. The phone-ready .NET tools handle the porter’s .NET utilities. Both are prepared automatically on first launch and can be repaired here.", 13, MUTED, false), 6);
-        Button installNdk = primary("Install Android NDK and build tools");
-        Button installPrebuilt = pill("Install .NET tools", false);
-        addAction(toolchain, installNdk, "Downloads the Android compiler toolchain and required utilities.", 11);
-        addAction(toolchain, installPrebuilt, "Installs ready-made .NET tools matched to the current porter revision.", 8);
-        installNdk.setOnClickListener(v -> {
-            installNdk.setEnabled(false);
-            post("/api/tools", new JSONObject(), r -> {
-                installNdk.setEnabled(true);
-                if (r.optBoolean("started")) { toast("Installing Android build dependencies"); showPage("activity"); }
-                else toast(r.optString("error", "Another task is already running"));
+            TextView headline = text("Let’s get your workspace ready.", 30, TEXT, true);
+            headline.setLetterSpacing(-.04f);
+            addTop(pageHost, headline, 12);
+
+            TextView intro = text("We’ll prepare the tools needed to turn your Switch game files into Android apps. This only needs to happen once.", 15, MUTED, false);
+            intro.setLineSpacing(dp(4), 1f);
+            addTop(pageHost, intro, 9);
+
+            LinearLayout progressCard = card();
+            progressCard.setPadding(dp(19), dp(20), dp(19), dp(20));
+            LinearLayout topLine = new LinearLayout(activity);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
+            TextView progressTitle = text("Your workspace", 18, TEXT, true);
+            topLine.addView(progressTitle, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView oneTime = text("ONE-TIME SETUP", 10, MUTED, true);
+            oneTime.setLetterSpacing(.06f);
+            topLine.addView(oneTime);
+            progressCard.addView(topLine);
+
+            setupSummary = text("Preparing your build environment…", 14, MUTED, false);
+            addTop(progressCard, setupSummary, 9);
+            setupProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            setupProgress.setMax(1000);
+            setupProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
+            setupProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SURFACE_2));
+            addTop(progressCard, setupProgress, 15);
+
+            addTop(progressCard, setupStep("1", "Android NDK", "Compiler tools for building native components."), 17);
+            addTop(progressCard, setupStep("2", ".NET tools", "Phone-ready utilities used by the porter."), 13);
+            addTop(progressCard, setupStep("3", "System components", "Checks the remaining tools and permissions."), 13);
+            setupDetails = text("These steps run automatically. Keep nx2android open while the initial downloads finish.", 13, MUTED, false);
+            setupDetails.setLineSpacing(dp(3), 1f);
+            addTop(progressCard, setupDetails, 16);
+            pageHost.addView(progressCard);
+
+            LinearLayout next = card();
+            next.addView(text("After setup", 17, TEXT, true));
+            addTop(next, text("Choose a game folder, review the build options, then create your first Android port. Your completed APKs stay saved on your device.", 14, MUTED, false), 7);
+            pageHost.addView(next);
+
+            LinearLayout advanced = card();
+            TextView optionalTitle = text("Optional configuration", 17, TEXT, true);
+            advanced.addView(optionalTitle);
+            addTop(advanced, text("You can set your prod.keys location and default export folder now, or leave both for later.", 13, MUTED, false), 6);
+            keys = field("prod.keys file path");
+            output = field("Default output folder");
+            addTop(advanced, keys, 12);
+            Button browseKeys = pill("Choose prod.keys file", false);
+            addAction(advanced, browseKeys, "Select the actual prod.keys file from your storage.", 7);
+            browseKeys.setOnClickListener(v -> activity.pickNativePath("keys", false));
+            addTop(advanced, output, 12);
+            Button browseOutput = pill("Choose export folder", false);
+            addAction(advanced, browseOutput, "Choose where completed APKs should be saved.", 7);
+            browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
+            Button save = pill("Save preferences", false);
+            addTop(advanced, save, 12);
+            save.setOnClickListener(v -> saveConfig());
+            pageHost.addView(advanced);
+        } else {
+            TextView eyebrow = text("WORKSPACE SETTINGS", 11, BLUE, true);
+            eyebrow.setLetterSpacing(.12f);
+            pageHost.addView(eyebrow);
+            TextView headline = text("Build environment", 30, TEXT, true);
+            headline.setLetterSpacing(-.04f);
+            addTop(pageHost, headline, 12);
+            addTop(pageHost, text("Check your tools, update the porter, and manage the locations used for exports.", 15, MUTED, false), 8);
+
+            LinearLayout overview = card();
+            overview.addView(text("Environment status", 18, TEXT, true));
+            setupSummary = text("Checking installed components…", 14, MUTED, false);
+            addTop(overview, setupSummary, 8);
+            setupProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            setupProgress.setMax(1000);
+            setupProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
+            addTop(overview, setupProgress, 12);
+            setupDetails = text("Setup checks are loading.", 13, MUTED, false);
+            addTop(overview, setupDetails, 9);
+            Button check = primary("Check environment");
+            addAction(overview, check, "Runs all environment checks and refreshes the status above.", 13);
+            check.setOnClickListener(v -> refreshDoctor(true));
+            pageHost.addView(overview);
+
+            LinearLayout config = card();
+            config.addView(text("File locations", 18, TEXT, true));
+            addTop(config, text("Set the paths used by future builds. You can change these at any time.", 13, MUTED, false), 6);
+            keys = field("prod.keys file path");
+            output = field("Default export folder");
+            addTop(config, keys, 12);
+            Button browseKeys = pill("Choose prod.keys file", false);
+            addAction(config, browseKeys, "Select the actual prod.keys file. A filename by itself is not enough.", 7);
+            browseKeys.setOnClickListener(v -> activity.pickNativePath("keys", false));
+            addTop(config, output, 12);
+            Button browseOutput = pill("Choose export folder", false);
+            addAction(config, browseOutput, "Choose where completed APKs should be saved.", 7);
+            browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
+            Button save = primary("Save preferences");
+            addTop(config, save, 12);
+            save.setOnClickListener(v -> saveConfig());
+            pageHost.addView(config);
+
+            LinearLayout tools = card();
+            tools.addView(text("Repair build tools", 18, TEXT, true));
+            addTop(tools, text("Use these only if a component is missing or damaged. First launch installs the Android NDK and .NET tools automatically.", 13, MUTED, false), 6);
+            Button installNdk = primary("Repair Android build tools");
+            addAction(tools, installNdk, "Reinstalls or repairs the Android NDK and required utilities.", 11);
+            installNdk.setOnClickListener(v -> {
+                installNdk.setEnabled(false);
+                post("/api/tools", new JSONObject(), r -> {
+                    installNdk.setEnabled(true);
+                    if (r.optBoolean("started")) { toast("Repairing Android build tools"); showPage("activity"); }
+                    else toast(r.optString("error", "Another task is already running"));
+                });
             });
-        });
-        installPrebuilt.setOnClickListener(v -> {
-            installPrebuilt.setEnabled(false);
-            post("/api/prebuilt", new JSONObject(), r -> {
-                installPrebuilt.setEnabled(true);
-                if (r.optBoolean("started")) { toast("Installing ready-made .NET tools"); showPage("activity"); }
-                else toast(r.optString("error", "Could not start ready-made tools installation"));
+            Button installPrebuilt = pill("Repair .NET tools", false);
+            addAction(tools, installPrebuilt, "Installs the phone-ready .NET tools for the current porter revision.", 8);
+            installPrebuilt.setOnClickListener(v -> {
+                installPrebuilt.setEnabled(false);
+                post("/api/prebuilt", new JSONObject(), r -> {
+                    installPrebuilt.setEnabled(true);
+                    if (r.optBoolean("started")) { toast("Repairing .NET tools"); showPage("activity"); }
+                    else toast(r.optString("error", "Could not start .NET tools repair"));
+                });
             });
-        });
-        pageHost.addView(toolchain);
+            pageHost.addView(tools);
 
-        LinearLayout porter = card();
-        porter.addView(text("Porter updates", 17, TEXT, true));
-        addTop(porter, text("Check upstream and install the newest compatible porter revision. Existing exported APKs are kept.", 13, MUTED, false), 6);
-        Button updatePorter = primary("Update porter now");
-        addAction(porter, updatePorter, "Fetches the latest compatible porter and validates the local patches.", 11);
-        updatePorter.setOnClickListener(v -> {
-            post("/api/repair", new JSONObject(), r -> {
+            LinearLayout porter = card();
+            porter.addView(text("Porter version", 18, TEXT, true));
+            addTop(porter, text("Check upstream and install the newest compatible porter revision. Completed APKs are kept.", 13, MUTED, false), 6);
+            Button updatePorter = primary("Check for porter updates");
+            addAction(porter, updatePorter, "Fetches the latest compatible porter and validates the local patches.", 11);
+            updatePorter.setOnClickListener(v -> post("/api/repair", new JSONObject(), r -> {
                 if (r.optBoolean("started")) {
-                    toast("Porter update started. Follow its progress in Activity.");
+                    toast("Porter update started. Follow its progress in Builds.");
                     showPage("activity");
                     refreshActivity();
-                } else {
-                    toast(r.optString("error", "A task is already running."));
-                }
-            });
-        });
-        pageHost.addView(porter);
+                } else toast(r.optString("error", "A task is already running."));
+            }));
+            pageHost.addView(porter);
 
-        LinearLayout maintenance = card();
-        maintenance.addView(text("Storage maintenance", 17, TEXT, true));
-        addTop(maintenance, text("Remove temporary build files. Completed APKs and exported game data are preserved.", 13, MUTED, false), 6);
-        Button clean = pill("Clean temporary files", false);
-        addAction(maintenance, clean, "Removes temporary files only. Completed APKs and game data are kept.", 10);
-        clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
-        pageHost.addView(maintenance);
+            LinearLayout maintenance = card();
+            maintenance.addView(text("Storage", 18, TEXT, true));
+            addTop(maintenance, text("Remove temporary build files without touching completed APKs or exported game data.", 13, MUTED, false), 6);
+            Button clean = pill("Remove temporary files", false);
+            addAction(maintenance, clean, "Completed APKs and game data are preserved.", 10);
+            clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
+            pageHost.addView(maintenance);
+        }
         loadConfig();
         refreshDoctor();
+    }
+
+    private LinearLayout setupStep(String number, String title, String detail) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout marker = new LinearLayout(activity);
+        marker.setGravity(Gravity.CENTER);
+        TextView numberView = text(number, 12, BLUE, true);
+        numberView.setGravity(Gravity.CENTER);
+        marker.addView(numberView, new LinearLayout.LayoutParams(-1, -1));
+        marker.setBackground(round(tint(BLUE, isDarkPalette() ? 0x35 : 0x18), 18, 0, 0));
+        row.addView(marker, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        LinearLayout copy = new LinearLayout(activity);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(12), 0, 0, 0);
+        copy.addView(text(title, 15, TEXT, true));
+        TextView subtitle = text(detail, 12, MUTED, false);
+        addTop(copy, subtitle, 4);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        return row;
     }
 
     private void buildPort() {
