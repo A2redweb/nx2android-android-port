@@ -134,7 +134,9 @@ public final class PortIngest {
             String filename = apk.getName();
             if (filename.length() <= 4) return null;
             String stem = filename.substring(0, filename.length() - 4);
-            File marker = new File(dataPackDir(apk), "nx2a-data.json");
+            File dataDir = dataPackDir(apk);
+            if (dataDir == null) return null;
+            File marker = new File(dataDir, "nx2a-data.json");
             if (!marker.isFile()) return null;
             String json = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8);
             String title = jsonString(json, "name");
