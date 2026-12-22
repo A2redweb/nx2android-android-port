@@ -1,10 +1,10 @@
 {
- "version": 187,
+ "version": 188,
  "setup": 3,
  "porter_sha": "8e030b41caa05b109d497f486cea5f4abd1c7d73",
  "files": {
   "adb_auto.py": "1bd9b7bc9fba898bc6acbb7eb29a3d4a2ee75427cafb98329ff8fe38ec2232a7",
-  "apply_patches.py": "819cc39638d86684fac9e454637267b08c96283f01090625e2c88d49a3699166",
+  "apply_patches.py": "e00550ebc150fb96436b89a88dfacfeeb2db15cd5f21e464c4b5dde4b8af99e4",
   "dotnet_probe.py": "866983eb4aa53b567bf69e6574a93b00e315c2a85a2c536e95a123b9ded3e53a",
   "fast_tools.py": "665af40effe497d679cef624e0a0da81874900aa43e9fbfef07d172d7cc32070",
   "inner_setup.sh": "61a9a35d89d26d6ee5e97569d697e884d48f0ab1d304222c56dc90fa14759cea",
