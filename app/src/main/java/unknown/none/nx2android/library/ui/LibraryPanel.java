@@ -14,7 +14,6 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -226,7 +225,6 @@ public final class LibraryPanel {
         else if (g.saved) actions.addView(action("Install", BLUE, v -> install(g)));
         if (g.saved) {
             actions.addView(action("Export", MUTED, v -> export(g)));
-            actions.addView(action(g.sourcePath.isEmpty() ? "Link source" : "Source folder", MUTED, v -> linkSource(g)));
         } else card.addView(text("Saved APK is missing or damaged. The installed game can still be launched.", 13, RED, false));
         actions.addView(action("Remove", RED, v -> confirmRemove(g)));
         card.addView(actions);
@@ -234,45 +232,6 @@ public final class LibraryPanel {
         LinearLayout.LayoutParams lp = lp(0, 0, 0, 12);
         card.setLayoutParams(lp);
         return card;
-    }
-
-    /**
-     * Link an older library entry to the original dump folder. This is metadata-only:
-     * it never moves, renames, or edits the user's game files.
-     */
-    private void linkSource(LibraryManager.GameView g) {
-        EditText path = new EditText(ctx);
-        path.setSingleLine(true);
-        path.setText(g.sourcePath);
-        path.setHint("/storage/emulated/0/Switch/Games/Game");
-        path.setTextSize(16);
-        path.setPadding(dp(14), dp(12), dp(14), dp(12));
-        new AlertDialog.Builder(ctx)
-                .setTitle(g.sourcePath.isEmpty() ? "Link source folder" : "Change source folder")
-                .setMessage("Choose the folder containing this game's original NSP, XCI, NSZ, or XCZ files. The folder is only recorded for a future update workflow.")
-                .setView(path)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (dialog, which) -> {
-                    String raw = path.getText().toString().trim();
-                    if (raw.isEmpty()) { toast("Enter the source folder path"); return; }
-                    File source = new File(raw);
-                    if (!source.isDirectory()) { toast("That source folder does not exist"); return; }
-                    File[] dumps = source.listFiles(file -> file.isFile() &&
-                            (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".nsp") ||
-                             file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xci") ||
-                             file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".nsz") ||
-                             file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xcz")));
-                    if (dumps == null || dumps.length == 0) {
-                        toast("No supported game dump was found directly inside that folder");
-                        return;
-                    }
-                    File savedApk = manager.savedApk(g.gameId);
-                    if (savedApk == null) { toast("The saved APK is missing or damaged"); return; }
-                    manager.updateSourcePath(savedApk, source);
-                    toast("Source folder linked");
-                    refresh();
-                })
-                .show();
     }
 
     private void install(LibraryManager.GameView g) {
