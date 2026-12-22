@@ -5,7 +5,7 @@
  "files": {
   "adb_auto.py": "1bd9b7bc9fba898bc6acbb7eb29a3d4a2ee75427cafb98329ff8fe38ec2232a7",
   "apply_baseline.py": "61bdd9f1ae7538df6b25abb73d9a9fc968eae04ae9c7398d1b0b59e3dd576b6e",
-  "apply_patches.py": "9915feb3fbded89e0883af0ff273f40f56c5aa107b63dcae9e946266ad18910d",
+  "apply_patches.py": "2d278ae999a78c9c7e03e46b905e5f85a775889e62d6557a4696888de83f7920",
   "baseline/BaselineCapture.cs": "71ee5e6a428706fa79a6c6d5320f5ed36f226d737156d8d2e4c0123a532c5413",
   "baseline/BaselineStorage.cs": "5eb2538f3c7ab2eae10f3812b75c7bbc66a88f219f3d81dbcc6566d3269c37de",
   "baseline/BktrBaselinePatch.cs": "4b872614ba9e5d19457f4af14d2e68fb27c71f300ad3a1a40b18b48ca61d5062",
