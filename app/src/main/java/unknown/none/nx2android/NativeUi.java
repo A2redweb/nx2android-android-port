@@ -1302,6 +1302,20 @@ final class NativeUi {
                 lastCompletedLogSeq = seq;
                 int code = r.optInt("code", 0);
                 appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
+                if (code != 0) {
+                    get("/api/lastlog", detail -> {
+                        String tail = detail.optString("tail", "").trim();
+                        if (!tail.isEmpty()) {
+                            String path = detail.optString("file", "porter build log");
+                            lastBuildOutput += "\\n\\n--- detailed porter log: " + path + " ---\\n" + tail + "\\n";
+                            appendPrettyBuildLine("Detailed porter diagnostics loaded from " + path + ":");
+                            String[] diagnosticLines = tail.split("\\n");
+                            int first = Math.max(0, diagnosticLines.length - 60);
+                            for (int i = first; i < diagnosticLines.length; i++) appendPrettyBuildLine(diagnosticLines[i]);
+                            if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
+                        }
+                    });
+                }
                 if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
             }
         }
