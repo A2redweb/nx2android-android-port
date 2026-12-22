@@ -596,6 +596,49 @@ if _copy.is_file():
 else:
     print('extract directory cache: skipped (nx_extract source missing)')
 
+# Upgrade the first parallel-link implementation in already-installed porter trees.
+# Those trees carry the old marker and no longer match the original sequential anchor.
+_dp = repo / 'porter/datapack.py'
+if _dp.is_file():
+    _ds = _dp.read_text()
+    if 'NX2A_PARALLEL_LINK' in _ds and 'NX2A_PARALLEL_LINK_V2' not in _ds:
+        _a = _ds.find('def link_tree(src, dst, on_file=None):')
+        _b = _ds.find('    return n, b', _a) if _a >= 0 else -1
+        if _a >= 0 and _b >= 0:
+            _b = _ds.find('\\n', _b)
+            _fn = '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK_V2
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    workers = max(2, min(12, os.cpu_count() or 4))
+    limit = workers * 2
+    def _one(s):
+        size = s.stat().st_size
+        link_or_copy(s, dst / s.relative_to(src))
+        return size
+    n = b = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = set()
+        for root, _, names in os.walk(src):
+            for name in names:
+                pending.add(pool.submit(_one, Path(root) / name))
+                if len(pending) >= limit:
+                    ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in ready:
+                        b += future.result(); n += 1
+                        if on_file: on_file()
+        while pending:
+            ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in ready:
+                b += future.result(); n += 1
+                if on_file: on_file()
+    return n, b
+'''
+            _ds = _ds[:_a] + _fn + _ds[_b + 1:]
+            _dp.write_text(_ds)
+            print('data pack parallel link: upgraded to v2')
+        else:
+            print('data pack parallel link: FAILED (old linker block not found)')
+            failed += 1
+
 # 5o. Parallel RomFS linking. Shared-storage copies are I/O-bound, so run them concurrently.
 optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_LINK_V2', [
 ('''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
