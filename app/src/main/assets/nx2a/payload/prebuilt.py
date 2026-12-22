@@ -13,7 +13,7 @@ REPO = Path(os.environ.get('NX2A_REPO', Path.home() / 'nx2android'))
 NAME = 'nx-tools-{}.tar.xz'
 
 
-KEY_CACHE = None
+_KEY_CACHE = None
 _KEY_CACHE_MARKER = None
 
 
