@@ -163,7 +163,14 @@ public class ProotService extends Service {
             copyAssets("nx2a", new File(root, "nx2a"));
             writeFakeProc();
             File mark = new File(root, "root/.nx2a_setup");
-            if (!mark.exists()) {
+            int setupVersion = currentSetupVersion(root);
+            String installedSetup = "";
+            if (mark.isFile()) {
+                try (BufferedReader markerReader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(mark), StandardCharsets.UTF_8))) {
+                    installedSetup = markerReader.readLine() == null ? "" : installedSetup;
+                } catch (IOException ignored) { }
+            }
+            if (!String.valueOf(setupVersion).equals(installedSetup.trim())) {
                 log("Installing the build tools (needs internet, about 10 minutes)...");
                 show("Installing the build tools (first run)", -1);
                 int rc = runLogged(proot("bash /nx2a/payload/inner_setup.sh", null));
@@ -313,6 +320,19 @@ public class ProotService extends Service {
     }
 
     /** Android hides some /proc files from apps; tools that read them get these stand-ins. */
+    private int currentSetupVersion(File root) {
+        File manifest = new File(root, "nx2a/payload/payload.json");
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(manifest), StandardCharsets.UTF_8))) {
+            StringBuilder json = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) json.append(line);
+            return new JSONObject(json.toString()).optInt("setup", 1);
+        } catch (Exception e) {
+            log("Could not read setup version from payload manifest: " + e.getMessage());
+            return 1;
+        }
+    }
+
     private void writeFakeProc() throws IOException {
         File d = new File(getFilesDir(), "fakeproc");
         d.mkdirs();
