@@ -109,7 +109,8 @@ public final class LibraryStore {
             if (meta != null) for (Map.Entry<String, String> e : meta.entrySet()) {
                 if (e.getValue() != null) p.setProperty(e.getKey(), e.getValue());
             }
-            p.setProperty("size", Long.toString(staged.size));
+            p.setProperty("apkSize", Long.toString(staged.size));
+            if (!p.containsKey("size")) p.setProperty("size", Long.toString(staged.size));
             p.setProperty("sha256", staged.sha256);
             File metadataTmp = new File(target, "metadata.properties.tmp");
             try (FileOutputStream out = new FileOutputStream(metadataTmp)) {
@@ -127,6 +128,29 @@ public final class LibraryStore {
             deleteRecursively(staged.dir);
             // Only remove a folder this call created; never touch an existing game.
             if (!committed && createdTarget) deleteRecursively(target);
+        }
+    }
+
+    /** Atomically update metadata for an existing library entry. */
+    public void updateMeta(String gameId, Map<String, String> updates) throws IOException {
+        if (!isSafeId(gameId)) throw new LibraryException("Invalid game id");
+        Properties p = readMeta(gameId);
+        if (p == null) throw new LibraryException("Library entry is missing");
+        if (updates != null) for (Map.Entry<String, String> e : updates.entrySet()) {
+            if (e.getKey() != null && e.getValue() != null) p.setProperty(e.getKey(), e.getValue());
+        }
+        File target = new File(gameDir(gameId), "metadata.properties");
+        File tmp = new File(gameDir(gameId), "metadata.properties.tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            p.store(out, "nx2android library record");
+            out.getFD().sync();
+        }
+        try {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            if (tmp.exists()) tmp.delete();
         }
     }
 
