@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Patches a nx2android checkout for an aarch64 phone. Idempotent; each patch reports ok / already / FAILED (upstream text changed)."""
+import ast
 import sys
 from pathlib import Path
 
@@ -851,28 +852,53 @@ patch('RomFS hard-link deduplication', 'nxnative/dm/tools/nx_extract/Program.cs'
 """, """        Console.WriteLine($"{dst}: {n} files {bytes / 1048576.0:F1} MB, {cloned} cloned, {linked} hard-linked to the compare dir, {written / 1048576.0:F1} MB newly written");
 """),
 ]);
-patch('cross-platform deduplication probe', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_HARDLINK_PROBE', [
-("""def can_clone(d):   # whether this volume supports APFS clones (nx_extract uses them to save space; without them it writes full copies)
+# Cross-platform deduplication probe. Upstream has changed this function's
+# explanatory comment/body more than once, so identify it structurally instead
+# of pinning the patch to an obsolete exact source snippet.
+_probe_file = repo / 'nxnative/scripts/build_ipa_from_nsp.py'
+if _probe_file.is_file():
+    _probe_source = _probe_file.read_text()
+    if 'NX2A_HARDLINK_PROBE' in _probe_source:
+        print('cross-platform deduplication probe: already')
+    else:
+        try:
+            _tree = ast.parse(_probe_source)
+            _fn = next((n for n in _tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'can_clone'), None)
+            if _fn is None:
+                raise ValueError('can_clone() function not found')
+            _lines = _probe_source.splitlines(keepends=True)
+            _new_fn = """def can_clone(d):   # whether this volume supports clones or same-volume hard links; otherwise nx_extract copies files
     a, b = d / '.clone_test', d / '.clone_test2'
     try:
-        a.write_bytes(b'x'); rmtree(b)
-        return ctypes.CDLL(None, use_errno=True).clonefile(str(a).encode(), str(b).encode(), 0) == 0
-    finally:
-        rmtree(a); rmtree(b)
-""", """def can_clone(d):   # whether nx_extract can deduplicate unchanged files here (APFS clones or same-volume hard links)
-    a, b = d / '.clone_test', d / '.clone_test2'
-    try:
-        a.write_bytes(b'x'); rmtree(b)
+        a.write_bytes(b'x')
+        rmtree(b)
         try:
-            if ctypes.CDLL(None, use_errno=True).clonefile(str(a).encode(), str(b).encode(), 0) == 0: return True
-        except (AttributeError, OSError): pass
+            if ctypes.CDLL(None, use_errno=True).clonefile(str(a).encode(), str(b).encode(), 0) == 0:
+                return True
+        except (AttributeError, OSError):
+            pass
         try:
-            os.link(a, b); return True
-        except OSError: return False
+            os.link(a, b)
+            return True
+        except OSError:
+            return False
     finally:
-        rmtree(a); rmtree(b)
-""")
-]);
+        rmtree(a)
+        rmtree(b)
+
+
+"""
+            _lines[_fn.lineno - 1:_fn.end_lineno] = [_new_fn]
+            _updated = ''.join(_lines)
+            ast.parse(_updated)
+            _probe_file.write_text(_updated)
+            print('cross-platform deduplication probe: ok')
+        except Exception as _e:
+            print(f'cross-platform deduplication probe: FAILED ({_e})')
+            failed += 1
+else:
+    print('cross-platform deduplication probe: FAILED (porter script missing)'); failed += 1
+
 
 
 patch('Android pipeline RomFS deduplication', 'porter/pipeline.py', 'NX2A_ANDROID_DEDUP', [
