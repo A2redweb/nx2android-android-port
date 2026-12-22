@@ -101,6 +101,32 @@ def cfg():
     except (OSError, ValueError): return {}
 
 
+def check_required_key(key_name):
+    """Check only whether a required key name exists; never read, log, or return key material."""
+    config = cfg()
+    raw_path = config.get('keys', '')
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        return {'ok': False, 'status': 'not_configured', 'message': 'No prod.keys file is configured. Choose your prod.keys file in Setup first.'}
+    path = Path(norm_keys_path(raw_path)).expanduser()
+    if not path.is_file():
+        return {'ok': False, 'status': 'missing_file', 'message': f'The configured prod.keys file cannot be found: {path}. Re-select it in Setup.'}
+    if not os.access(path, os.R_OK):
+        return {'ok': False, 'status': 'unreadable', 'message': 'The configured prod.keys file exists but nx2android cannot read it. Re-select the file and check its access permissions.'}
+    try:
+        with path.open('r', encoding='utf-8-sig', errors='replace') as stream:
+            found = any(
+                line.split('=', 1)[0].strip().casefold() == key_name.casefold()
+                and len(line.split('=', 1)) == 2
+                and bool(line.split('=', 1)[1].strip())
+                for line in stream
+            )
+    except OSError as error:
+        return {'ok': False, 'status': 'unreadable', 'message': f'Could not read the configured prod.keys file: {error}'}
+    if not found:
+        return {'ok': False, 'status': 'key_missing', 'message': f'The configured prod.keys file does not contain {key_name}. nx2android cannot generate or supply console keys. Configure a complete, valid key set from your own console, then run this check again.'}
+    return {'ok': True, 'status': 'present', 'message': f'{key_name} is present in the configured prod.keys file. This confirms the entry exists, not that its value is valid for the selected game files.'}
+
+
 def job_env(prebuilt_env=None):
     """The base environment plus the .NET workaround the probe found, if any."""
     e = dict(ENV)
@@ -707,6 +733,7 @@ class H(BaseHTTPRequestHandler):
                     return self.j({'pending': True, 'started': DOCTOR['started']})
                 return self.j(DOCTOR['result'] or {'error': 'Environment check returned no result. Tap Re-check to try again.'})
         if u.path == '/api/config': return self.j(cfg())
+        if u.path == '/api/keys/check': return self.j(check_required_key('key_area_key_application_15'))
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
         if u.path == '/api/outputs': return self.j(recent_outputs())
