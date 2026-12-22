@@ -583,11 +583,11 @@ if _copy.is_file():
         elif _body.count('Directory.CreateDirectory(op);') == 1 and _body.count('Directory.CreateDirectory(Path.GetDirectoryName(op));') == 1:
             _body = _body.replace(
                 'long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];',
-                'long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];\\n        var madeDirs = new HashSet<string>(StringComparer.Ordinal);   // NX2A_EXTRACT_DIRCACHE'
+                'long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];\n        var madeDirs = new HashSet<string>(StringComparer.Ordinal);   // NX2A_EXTRACT_DIRCACHE'
             )
             _body = _body.replace('Directory.CreateDirectory(op); continue;', 'if (madeDirs.Add(op)) Directory.CreateDirectory(op); continue;')
             _body = _body.replace('Directory.CreateDirectory(Path.GetDirectoryName(op)); n++; bytes += e.Size;',
-                'string parent = Path.GetDirectoryName(op);\\n            if (madeDirs.Add(parent)) Directory.CreateDirectory(parent);\\n            n++; bytes += e.Size;')
+                'string parent = Path.GetDirectoryName(op);\n            if (madeDirs.Add(parent)) Directory.CreateDirectory(parent);\n            n++; bytes += e.Size;')
             _cs = _cs[:_start] + _body + _cs[_end:]
             _copy.write_text(_cs)
             print('extract directory cache: ok')
@@ -605,7 +605,7 @@ if _dp.is_file():
         _a = _ds.find('def link_tree(src, dst, on_file=None):')
         _b = _ds.find('    return n, b', _a) if _a >= 0 else -1
         if _a >= 0 and _b >= 0:
-            _b = _ds.find('\\n', _b)
+            _b = _ds.find('\n', _b)
             _fn = '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK_V2
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     workers = max(2, min(12, os.cpu_count() or 4))
