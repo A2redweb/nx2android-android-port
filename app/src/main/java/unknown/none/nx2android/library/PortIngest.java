@@ -84,6 +84,8 @@ public final class PortIngest {
             if (manager.hasSha(sha)) {
                 manager.updateDataPackInfo(apk, dataDir, dataBytes);
                 manager.updateSourcePath(apk, actualSourceDir);
+                manager.updateGameMetadata(apk, pack == null ? "" : pack.gameVersion,
+                        pack == null ? "" : pack.titleId);
                 r.alreadyPresent++;
                 return;
             }
@@ -97,7 +99,8 @@ public final class PortIngest {
                     : (pack == null || pack.versionName == null ? "" : pack.versionName);
             LibraryManager.AddResult res = manager.addFromPortOutput(apk, id, title, packageName,
                     versionName, info == null || info.versionCode == null ? "" : info.versionCode,
-                    dataDir, dataBytes, actualSourceDir);
+                    dataDir, dataBytes, actualSourceDir,
+                    pack == null ? "" : pack.gameVersion, pack == null ? "" : pack.titleId);
             if (res.added) r.added++; else r.skipped++;
         } catch (Exception e) {
             // Library ingestion is best-effort and must never fail a completed port.
@@ -164,8 +167,10 @@ public final class PortIngest {
             String title = jsonString(json, "name");
             String packageName = jsonString(json, "package");
             String version = jsonString(json, "display");
+            String gameVersion = jsonString(json, "version");
+            String titleId = jsonString(json, "title_id");
             if ((title == null || title.isEmpty()) && (packageName == null || packageName.isEmpty())) return null;
-            return new ApkInfo(title, packageName, version, "");
+            return new ApkInfo(title, packageName, version, "", gameVersion, titleId);
         } catch (Exception ignored) {
             return null;
         }
