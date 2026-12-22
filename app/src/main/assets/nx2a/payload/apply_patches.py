@@ -40,7 +40,15 @@ def optional_patch(name, rel, marker, edits):
 _build = repo / 'nxnative/dm/android/build.py'
 _build_source = _build.read_text() if _build.is_file() else ''
 if 'NX2A_ARM_HOST' in _build_source:
-    print('arm host build: already')
+    # Repair trees patched by the previous app payload, which emitted an invalid
+    # chained assignment in the C++ compiler conditional.
+    _broken_cxx = "else CXX = str(bin_ /"
+    if _broken_cxx in _build_source:
+        _build_source = _build_source.replace(_broken_cxx, "else str(bin_ /", 1)
+        _build.write_text(_build_source)
+        print('arm host build: repaired previous C++ assignment')
+    else:
+        print('arm host build: already')
 else:
     _new_import = "import argparse, concurrent.futures as cf, os, platform, re, subprocess, sys"
     _new_out = "out = Path(a.out) if a.out else DM / 'android/out' / (a.game + ('-release' if a.release else ''))"
