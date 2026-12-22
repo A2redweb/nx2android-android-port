@@ -982,7 +982,6 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/config': return self.j(cfg())
         if u.path == '/api/drivers': return self.j(driver_inventory())
         if u.path == '/api/drivers/catalog': return self.j(driver_catalog(q.get('refresh', ['0'])[0] == '1'))
-        if u.path == '/api/drivers/auto-install': return self.j(auto_install_driver())
         if u.path == '/api/keys/check': return self.j(check_required_key('key_area_key_application_15'))
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
@@ -1017,6 +1016,7 @@ class H(BaseHTTPRequestHandler):
             if o.get('key') == 'keys': o['value'] = norm_keys_path(o.get('value', ''))
             out, err, c = porter('config', o['key'], o['value']); return self.j({'ok': c == 0, 'msg': (err or out)[-300:]})
         if u.path == '/api/drivers/auto-install':
+            if job_active(): return self.j({'ok': False, 'error': 'Wait for the current port or build task to finish before installing a graphics driver.'}, 409)
             try: return self.j(auto_install_driver())
             except Exception as e: return self.j({'ok': False, 'error': str(e)})
         if u.path == '/api/drivers/download':
