@@ -657,6 +657,33 @@ def build_port_args(o):
     return a
 
 
+def driver_inventory():
+    """List Android's system Vulkan option and verified arm64 libraries already present in app-managed storage."""
+    configured = str(cfg().get('turnip') or '').strip()
+    roots = [GAMES / '_drivers', REPO / 'tools' / 'turnip', CFG.parent / 'toolchains' / 'turnip']
+    candidates = [Path(configured).expanduser()] if configured else []
+    for root in roots:
+        try:
+            if root.is_dir(): candidates.extend(root.rglob('*.so'))
+        except OSError:
+            pass
+    drivers, seen = [], set()
+    for path in candidates:
+        try:
+            path = path.resolve()
+            if path in seen or not path.is_file() or path.suffix.lower() != '.so': continue
+            header = path.read_bytes()[:20]
+            if len(header) < 20 or header[:4] != b'\\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183: continue
+            seen.add(path)
+            drivers.append({'name': path.name, 'path': str(path), 'kind': 'turnip' if path.name == 'libvulkan_freedreno.so' else 'custom'})
+        except OSError:
+            continue
+    drivers.sort(key=lambda item: (item['kind'] != 'turnip', item['name'].lower(), item['path']))
+    turnip = configured if configured and Path(configured).is_file() else next((d['path'] for d in drivers if d['kind'] == 'turnip'), '')
+    return {'drivers': drivers, 'turnip_path': turnip, 'turnip_available': bool(turnip),
+            'system': {'name': 'Android system Vulkan', 'available': True}}
+
+
 def last_build_log():
     """The newest build log of a port that just ran: what failed is in there, the job output only says which stage."""
     best = None
@@ -749,6 +776,7 @@ class H(BaseHTTPRequestHandler):
                     return self.j({'pending': True, 'started': DOCTOR['started']})
                 return self.j(DOCTOR['result'] or {'error': 'Environment check returned no result. Tap Re-check to try again.'})
         if u.path == '/api/config': return self.j(cfg())
+        if u.path == '/api/drivers': return self.j(driver_inventory())
         if u.path == '/api/keys/check': return self.j(check_required_key('key_area_key_application_15'))
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
@@ -782,6 +810,24 @@ class H(BaseHTTPRequestHandler):
             if o.get('key') not in ('keys', 'out'): return self.j({'ok': False, 'msg': 'unknown setting'})
             if o.get('key') == 'keys': o['value'] = norm_keys_path(o.get('value', ''))
             out, err, c = porter('config', o['key'], o['value']); return self.j({'ok': c == 0, 'msg': (err or out)[-300:]})
+        if u.path == '/api/drivers':
+            try:
+                raw = str(o.get('path') or '').strip()
+                source = Path(norm_path(raw)).expanduser().resolve() if raw else None
+                staged_root = (GAMES / '_drivers').resolve()
+                if source and (source == staged_root or staged_root in source.parents):
+                    header = source.read_bytes()[:20]
+                    if len(header) < 20 or header[:4] != b'\\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183:
+                        raise ValueError('Selected driver is not an arm64 ELF library.')
+                    staged = str(source)
+                else:
+                    staged = stage_driver(str(source)) if source else ''
+                sys.path.insert(0, str(REPO))
+                from porter import config as porter_config
+                porter_config.set_value('turnip', staged)
+                return self.j({'ok': True, 'path': staged, 'msg': 'Turnip default saved.' if staged else 'Turnip default cleared.'})
+            except Exception as e:
+                return self.j({'ok': False, 'error': str(e)}, 400)
         if u.path == '/api/tools': return self.j({'started': start_job([sys.executable, str(HERE.parent / 'fast_tools.py')], 'tools')})
         if u.path == '/api/inspect':
             out, err, c = porter('inspect', stage_folder(o['folder']), '--json')
