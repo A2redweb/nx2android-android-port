@@ -223,13 +223,11 @@ final class NativeUi {
         nav.setBackgroundColor(Color.TRANSPARENT);
         nav.setElevation(0f);
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
-        addNav("home", "Home");
         addNav("setup", "Setup");
         addNav("port", "New port");
         addNav("activity", "Builds");
         addNav("device", "Devices");
-        showPage(setupComplete ? "home" : "setup");
-        refreshHome();
+        showPage(setupComplete ? "port" : "setup");
         startPolling();
         showStartupAnimation();
         return root;
@@ -338,12 +336,7 @@ final class NativeUi {
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
             Path p = new Path();
-            if ("home".equals(kind)) {
-                p.moveTo(3, 11); p.lineTo(12, 3.5f); p.lineTo(21, 11);
-                p.moveTo(5.5f, 9.5f); p.lineTo(5.5f, 21); p.lineTo(18.5f, 21); p.lineTo(18.5f, 9.5f);
-                p.moveTo(10, 21); p.lineTo(10, 14); p.lineTo(14, 14); p.lineTo(14, 21);
-                canvas.drawPath(p, paint);
-            } else if ("setup".equals(kind)) {
+            if ("setup".equals(kind)) {
                 canvas.drawCircle(12, 12, 3.2f, paint);
                 canvas.drawCircle(12, 12, 8.2f, paint);
                 for (int i = 0; i < 8; i++) {
@@ -375,8 +368,6 @@ final class NativeUi {
         if (navIndicator != null) navIndicator.setBackground(round(tint(BLUE, 0x22), 16, 0, 0));
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout item = (LinearLayout) nav.getChildAt(i);
-            boolean isSetup = "setup".equals(item.getTag());
-            item.setVisibility(isSetup && setupComplete && !"setup".equals(page) ? View.GONE : View.VISIBLE);
             boolean selected = page.equals(item.getTag());
             NavIcon glyph = (NavIcon) item.getChildAt(0);
             TextView caption = (TextView) item.getChildAt(1);
@@ -444,8 +435,7 @@ final class NativeUi {
         pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(10)).setDuration(reduceMotion ? 0 : 150).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).withEndAction(() -> {
             if (root == null || transition != pageTransition) return;
             pageHost.removeAllViews();
-            if ("home".equals(id)) buildHome();
-            else if ("setup".equals(id)) buildSetup();
+            if ("setup".equals(id)) buildSetup();
             else if ("port".equals(id)) buildPort();
             else if ("device".equals(id)) buildDevice();
             else buildActivity();
@@ -454,10 +444,7 @@ final class NativeUi {
             pageHost.animate().alpha(1f).translationY(0).setDuration(reduceMotion ? 0 : 360)
                     .setInterpolator(new android.view.animation.PathInterpolator(.18f,.78f,.22f,1f)).start();
         }).start();
-        if ("home".equals(id)) {
-            pageTitle.setText(greeting());
-            pageSubtitle.setText("Your games, ready for Android.");
-        } else if ("setup".equals(id)) {
+        if ("setup".equals(id)) {
             pageTitle.setText("Setup");
             pageSubtitle.setText("A quick health check of your build environment.");
         } else if ("port".equals(id)) {
@@ -471,53 +458,6 @@ final class NativeUi {
             pageSubtitle.setText("Track progress, inspect logs, and manage finished exports.");
             refreshActivity();
         }
-    }
-
-    private void buildHome() {
-        LinearLayout hero = card();
-        TextView kicker = text("YOUR WORKSPACE", 11, BLUE, true);
-        kicker.setLetterSpacing(.12f);
-        hero.addView(kicker);
-        TextView headline = text("Ready when
-you are.", 29, TEXT, true);
-        headline.setLetterSpacing(-.04f);
-        addTop(hero, headline, 9);
-        addTop(hero, text("Start a new port or pick up where you left off. Finished APKs stay saved on your device.", 14, MUTED, false), 8);
-
-        Button start = primary("Create a new port");
-        addAction(hero, start, "Choose your game folder and configure the build.", 13);
-        start.setOnClickListener(v -> showPage("port"));
-        Button builds = pill("View builds and exports", false);
-        addAction(hero, builds, "See task status, detailed logs, and completed APKs.", 8);
-        builds.setOnClickListener(v -> showPage("activity"));
-        pageHost.addView(hero);
-
-        LinearLayout workspace = card();
-        LinearLayout header = new LinearLayout(activity);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(text("Workspace status", 17, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView refresh = text("Refresh", 14, BLUE, true);
-        refresh.setPadding(dp(10), dp(8), 0, dp(8));
-        refresh.setOnClickListener(v -> reloadWorkspace());
-        header.addView(refresh);
-        workspace.addView(header);
-
-        healthText = text("Checking required components…", 14, MUTED, false);
-        addTop(workspace, healthText, 9);
-        workspaceInfo = text("Loading saved file locations…", 12, MUTED, false);
-        addTop(workspace, workspaceInfo, 8);
-        setupEntry = pill("Open setup", false);
-        addTop(workspace, setupEntry, 12);
-        setupEntry.setVisibility(setupComplete ? View.GONE : View.VISIBLE);
-        setupEntry.setOnClickListener(v -> showPage("setup"));
-        pageHost.addView(workspace);
-
-        LinearLayout outputs = card();
-        outputs.addView(text("Recent exports", 17, TEXT, true));
-        outputText = text("Loading completed APKs…", 13, MUTED, false);
-        addTop(outputs, outputText, 9);
-        pageHost.addView(outputs);
-        loadConfig();
     }
 
     private void buildSetup() {
@@ -603,7 +543,7 @@ you are.", 29, TEXT, true);
         });
         pageHost.addView(porter);
 
-        if (!firstRun) {
+
             LinearLayout tools = card();
             tools.addView(text("Repair tools", 18, TEXT, true));
             addTop(tools, text("Use these if a required component is missing or damaged.", 13, MUTED, false), 7);
@@ -628,7 +568,7 @@ you are.", 29, TEXT, true);
             addAction(storage, clean, "Only temporary working files are eligible for cleanup.", 8);
             clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
             pageHost.addView(storage);
-        } else {
+         else {
             LinearLayout next = card();
             next.addView(text("You’re almost there", 17, TEXT, true));
             addTop(next, text("Once the required checks pass, choose New port to select your game files. You can return to these settings whenever you need them.", 14, MUTED, false), 7);
@@ -907,14 +847,6 @@ you are.", 29, TEXT, true);
         refreshActivity();
     }
 
-    private void refreshHome() {
-        // A completed workspace should open immediately. Full 10-check diagnostics
-        // run when Setup is opened, not on every ordinary Home launch.
-        if (!setupComplete) refreshDoctor();
-        else if (healthText != null) healthText.setText("Ready to build\nEnvironment diagnostics are available in Settings.");
-        loadOutputs();
-    }
-
     private void refreshDoctor() { refreshDoctor(false); }
 
     private void refreshDoctor(boolean force) {
@@ -962,8 +894,6 @@ you are.", 29, TEXT, true);
                 savePreference("setup_complete", complete);
                 updateNav();
             }
-            if (setupEntry != null) setupEntry.setVisibility(complete ? View.GONE : View.VISIBLE);
-            if (justCompleted && "setup".equals(page)) showPage("home");
             String state = complete ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
             String summary = good + " of " + checks.length() + " checks passing";
             if (healthText != null) healthText.setText(state + "\n" + summary);
