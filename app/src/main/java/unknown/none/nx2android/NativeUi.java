@@ -105,10 +105,6 @@ final class NativeUi {
     private boolean appearanceRefreshPending = false;
     private boolean currentJobProducedApk = false;
     private String activePortOutputDir = "";
-    private unknown.none.nx2android.library.LibraryManager libraryManager;
-    private unknown.none.nx2android.library.PortIngest libraryIngest;
-    private unknown.none.nx2android.library.ui.LibraryPanel libraryPanel;
-    private String pendingUpdateDataPath = ""; // NX2A_ORIGINAL_DUMP_FREE_UPDATE
     private double activeStartedAt = 0;
     private final Runnable elapsedTicker = new Runnable() {
         @Override public void run() {
@@ -129,7 +125,6 @@ final class NativeUi {
         hapticsEnabled = preferences.getBoolean("haptics", true);
         setupComplete = preferences.getBoolean("setup_complete", false);
         resolvePalette();
-        ensureLibraryComponents();
     }
 
     private void resolvePalette() {
@@ -288,7 +283,6 @@ final class NativeUi {
         nav.setBackgroundColor(Color.TRANSPARENT);
         nav.setElevation(0f);
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
-        addNav("library", "Library");
         addNav("port", "Port");
         addNav("activity", "Builds");
         addNav("drivers", "Drivers");
@@ -437,15 +431,6 @@ final class NativeUi {
             paint.setStrokeJoin(Paint.Join.ROUND);
 
             switch (kind) {
-                case "library":
-                    // Two open pages with a quiet center spine.
-                    path(canvas, 12, 6.2f, 10.2f, 4.8f, 7.2f, 4.1f, 4, 4.5f,
-                            4, 18.1f, 7.2f, 17.7f, 10.2f, 18.4f, 12, 19.8f);
-                    path(canvas, 12, 6.2f, 13.8f, 4.8f, 16.8f, 4.1f, 20, 4.5f,
-                            20, 18.1f, 16.8f, 17.7f, 13.8f, 18.4f, 12, 19.8f);
-                    line(canvas, 12, 6.2f, 12, 19.8f);
-                    break;
-
                 case "port":
                     // A source tile feeding a clean forward transfer arrow.
                     canvas.drawRoundRect(3.5f, 5, 14.5f, 19, 2.8f, 2.8f, paint);
@@ -570,7 +555,6 @@ final class NativeUi {
             else if ("port".equals(id)) buildPort();
             else if ("device".equals(id)) buildDevice();
             else if ("drivers".equals(id)) buildDrivers();
-            else if ("library".equals(id)) buildLibrary();
             else buildActivity();
             pageHost.setAlpha(0f);
             pageHost.setTranslationY(reduceMotion ? 0 : dp(4));
@@ -586,9 +570,6 @@ final class NativeUi {
         } else if ("device".equals(id)) {
             pageTitle.setText("Devices");
             pageSubtitle.setText("Connect your phone and manage game data transfers.");
-        } else if ("library".equals(id)) {
-            pageTitle.setText("Library");
-            pageSubtitle.setText("Your saved and installed games.");
         } else if ("drivers".equals(id)) {
             pageTitle.setText("Graphics");
             pageSubtitle.setText("Find, install, and manage compatible Vulkan drivers.");
@@ -979,101 +960,6 @@ final class NativeUi {
                 return control;
             }
         };
-    }
-
-    private void ensureLibraryComponents() {
-        if (libraryManager != null) return;
-        java.io.File libRoot = new java.io.File(activity.getFilesDir(), "library");
-        unknown.none.nx2android.library.LibraryStore store = new unknown.none.nx2android.library.LibraryStore(libRoot);
-        unknown.none.nx2android.library.ArtworkManager art = new unknown.none.nx2android.library.ArtworkManager(
-                store, new unknown.none.nx2android.library.SteamGridDbArtworkProvider(activity));
-        libraryManager = new unknown.none.nx2android.library.LibraryManager(
-                store, art, new unknown.none.nx2android.library.android.PackageInstallProbe(activity.getPackageManager()));
-        libraryIngest = new unknown.none.nx2android.library.PortIngest(
-                libraryManager, new unknown.none.nx2android.library.android.AndroidApkInfoReader(activity.getPackageManager()));
-        libraryManager.startup();
-    }
-
-    /** Builds the Library page. The output path comes from the porter's effective config. */
-    private void buildLibrary() {
-        ensureLibraryComponents();
-        libraryPanel = new unknown.none.nx2android.library.ui.LibraryPanel(
-                activity, libraryManager, libraryIngest, new unknown.none.nx2android.library.ui.LibraryPanel.Host() {
-                    @Override public java.io.File outputDir() {
-                        String path = activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE)
-                                .getString("port_output", "");
-                        if (path == null || path.trim().isEmpty()) path = preferences.getString("default_output", "");
-                        if (path == null || path.trim().isEmpty()) path = "/sdcard/Switch/Ports";
-                        return new java.io.File(path);
-                    }
-                    @Override public void openPort() { showPage("port"); }
-                    @Override public void updateGame(unknown.none.nx2android.library.LibraryManager.GameView game) {
-                        if (game == null || game.dataPath == null || game.dataPath.trim().isEmpty()) {
-                            toast("This library entry has no associated data pack."); return;
-                        }
-                        pendingUpdateDataPath = game.dataPath;
-                        activity.pickNativePath("update_nsp", false);
-                    }
-                }, BG, SURFACE, TEXT, MUTED, BLUE, GREEN, RED);
-        pageHost.addView(libraryPanel.view(), new LinearLayout.LayoutParams(-1, -2));
-        final unknown.none.nx2android.library.ui.LibraryPanel panel = libraryPanel;
-        java.io.File selectedOutput = panelOutputFallback();
-        panel.refresh(selectedOutput);
-        get("/api/outputs", result -> {
-            String folder = result.optString("folder", "");
-            panel.refresh(selectedOutput, folder.isEmpty() ? null : new java.io.File(folder));
-        });
-    }
-
-    private java.io.File panelOutputFallback() {
-        String path = activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE)
-                .getString("port_output", "");
-        if (path == null || path.trim().isEmpty()) path = preferences.getString("default_output", "");
-        if (path == null || path.trim().isEmpty()) path = "/sdcard/Switch/Ports";
-        return new java.io.File(path);
-    }
-
-    /** Best-effort library save after a successful port. The original APK is never moved or deleted. */
-    private void saveCompletedPortToLibrary(String path, String packageName) {
-        ensureLibraryComponents();
-        final java.io.File apk = path == null || path.trim().isEmpty() ? null : new java.io.File(path);
-        final String fallbackTitle = apk == null ? "" : apk.getName().replaceFirst("(?i)\\.apk$", "");
-        final java.io.File selectedOutput = activePortOutputDir == null || activePortOutputDir.trim().isEmpty()
-                ? panelOutputFallback() : new java.io.File(activePortOutputDir);
-        get("/api/outputs", outputs -> {
-            String configuredPath = outputs.optString("folder", "");
-            final java.io.File configuredOutput = configuredPath.isEmpty() ? null : new java.io.File(configuredPath);
-            io.execute(() -> {
-                unknown.none.nx2android.library.PortIngest.Report direct =
-                        apk != null ? libraryIngest.ingest(apk, fallbackTitle, packageName) : null;
-                unknown.none.nx2android.library.PortIngest.Report selected = libraryIngest.scan(selectedOutput);
-                unknown.none.nx2android.library.PortIngest.Report configured =
-                        configuredOutput != null ? libraryIngest.scan(configuredOutput) : null;
-                int added = (direct == null ? 0 : direct.added) + selected.added + (configured == null ? 0 : configured.added);
-                int skipped = (direct == null ? 0 : direct.skipped) + selected.skipped + (configured == null ? 0 : configured.skipped);
-                main.post(() -> {
-                    if (added > 0) toast("Saved to Library");
-                    else if (skipped > 0) toast("Port completed. Some APKs could not be added to Library; the original files were kept.");
-                    if (libraryPanel != null && "library".equals(page))
-                        libraryPanel.refresh(selectedOutput, configuredOutput);
-                });
-            });
-        });
-    }
-
-    private void submitUpdate(String dataPack, String updateNsp) {
-        if (taskRunning) { toast("Wait for the current task to finish."); return; }
-        if (dataPack == null || dataPack.trim().isEmpty() || updateNsp == null || updateNsp.trim().isEmpty()) {
-            toast("Choose both a data pack and an update NSP."); return;
-        }
-        JSONObject body = new JSONObject();
-        try { body.put("data", dataPack); body.put("update", updateNsp); }
-        catch (Exception e) { toast("Could not prepare the update request: " + e.getMessage()); return; }
-        post("/api/update", body, result -> {
-            if (!result.optBoolean("started")) { toast(result.optString("error", "Could not start game update.")); return; }
-            taskRunning = true; since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = "";
-            currentJobProducedApk = false; showPage("activity"); toast("Game update started.");
-        });
     }
 
     private void buildDrivers() {
@@ -1900,12 +1786,6 @@ final class NativeUi {
                 lastCompletedLogSeq = seq;
                 int code = r.optInt("code", 0);
                 currentJobProducedApk = false;
-                if (code == 0 && "port".equals(r.optString("kind", "")))
-                    saveCompletedPortToLibrary(apkPath, dataPackage);
-                if (code == 0 && "update".equals(r.optString("kind", ""))) {
-                    if (libraryPanel != null) libraryPanel.refresh(panelOutputFallback());
-                    appendPrettyBuildLine("Updated game data is ready in your Library.");
-                }
                 appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
                 if (code != 0) {
                     get("/api/lastlog", detail -> {
@@ -2121,82 +2001,6 @@ final class NativeUi {
             activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE).edit()
                     .remove("jobs").remove("port_output").apply();
             toast("Porting defaults saved");
-        });
-
-        g = sectionGroup(body, "Artwork");
-        addItem(g, rowText("SteamGridDB", "Use your own API key to find game cover artwork for your library. The key is encrypted on this device."));
-        EditText steamGridKey = field("SteamGridDB API key");
-        steamGridKey.setSingleLine(true);
-        steamGridKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        steamGridKey.setText(unknown.none.nx2android.library.SecureSteamGridDBKey.read(activity));
-        addItem(g, steamGridKey);
-        CheckBox revealKey = new CheckBox(activity);
-        revealKey.setText("Show API key");
-        revealKey.setTextColor(TEXT);
-        revealKey.setButtonTintList(android.content.res.ColorStateList.valueOf(BLUE));
-        revealKey.setOnCheckedChangeListener((button, checked) -> {
-            int cursor = steamGridKey.getSelectionStart();
-            steamGridKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
-                    (checked ? android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                             : android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD));
-            steamGridKey.setSelection(Math.max(0, Math.min(cursor, steamGridKey.length())));
-        });
-        addItem(g, revealKey);
-        TextView steamGridStatus = text(
-                steamGridKey.getText().length() == 0 ? "No API key saved. Artwork lookup is disabled." : "An API key is saved on this device.",
-                13, MUTED, false);
-        addItem(g, steamGridStatus);
-        Button saveSteamGridKey = primary("Save API key");
-        addItem(g, saveSteamGridKey);
-        saveSteamGridKey.setOnClickListener(v -> {
-            String entered = steamGridKey.getText().toString().trim();
-            if (entered.isEmpty()) { toast("Enter an API key first."); return; }
-            try {
-                unknown.none.nx2android.library.SecureSteamGridDBKey.save(activity, entered);
-                steamGridStatus.setText("API key saved securely on this device.");
-                toast("SteamGridDB API key saved");
-            } catch (Exception e) {
-                steamGridStatus.setText("Could not securely save the API key.");
-                toast("Could not save the SteamGridDB API key.");
-            }
-        });
-        Button testSteamGridKey = pill("Test connection", false);
-        addItem(g, testSteamGridKey);
-        testSteamGridKey.setOnClickListener(v -> {
-            String entered = steamGridKey.getText().toString().trim();
-            if (entered.isEmpty()) { steamGridStatus.setText("Enter an API key before testing."); return; }
-            steamGridStatus.setText("Checking the SteamGridDB connection…");
-            testSteamGridKey.setEnabled(false);
-            io.execute(() -> {
-                boolean valid = false;
-                String error = "";
-                try { valid = unknown.none.nx2android.library.SteamGridDbArtworkProvider.testKey(entered); }
-                catch (Exception e) { error = e.getMessage() == null ? "Connection failed." : e.getMessage(); }
-                final boolean ok = valid;
-                final String message = error;
-                main.post(() -> {
-                    testSteamGridKey.setEnabled(true);
-                    steamGridStatus.setText(ok ? "Connected. SteamGridDB accepted your API key."
-                            : (message.isEmpty() ? "SteamGridDB did not accept that API key." : message));
-                    steamGridStatus.setTextColor(ok ? GREEN : RED);
-                });
-            });
-        });
-        Button clearSteamGridKey = destructive("Remove saved API key");
-        addItem(g, clearSteamGridKey);
-        clearSteamGridKey.setOnClickListener(v -> {
-            new android.app.AlertDialog.Builder(activity)
-                    .setTitle("Remove saved API key?")
-                    .setMessage("SteamGridDB artwork lookup will stop working until you save another key. Your library and downloaded artwork will not be deleted.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Remove", (confirmDialog, which) -> {
-                        unknown.none.nx2android.library.SecureSteamGridDBKey.clear(activity);
-                        steamGridKey.setText("");
-                        steamGridStatus.setText("API key removed. Artwork lookup is disabled.");
-                        steamGridStatus.setTextColor(MUTED);
-                        toast("SteamGridDB API key removed");
-                    })
-                    .show();
         });
 
         g = sectionGroup(body, "Services");
