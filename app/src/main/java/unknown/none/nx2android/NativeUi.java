@@ -633,7 +633,16 @@ final class NativeUi {
             addTop(storage, text("Remove temporary build files without touching finished APKs or exported game data.", 13, MUTED, false), 7);
             Button clean = destructive("Remove temporary files");
             addAction(storage, clean, "Only temporary working files are eligible for cleanup.", 8);
-            clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
+            clean.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
+                    .setTitle("Remove temporary files?")
+                    .setMessage("This deletes temporary build files to free storage. Finished APKs and exported game data are kept.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove files", (d, which) ->
+                            post("/api/clean", new JSONObject(), result -> {
+                                if (result.has("error")) toast(result.optString("error"));
+                                else toast(result.optString("freed", "Cleanup finished"));
+                            }))
+                    .show());
             pageHost.addView(storage);
 
 
@@ -1036,7 +1045,12 @@ final class NativeUi {
         addAction(connect, forgetButton, "Clears the saved pairing so automatic reconnection stops.", 8);
         connectButton.setOnClickListener(v -> adbAction("connect"));
         autoButton.setOnClickListener(v -> adbAction("auto"));
-        forgetButton.setOnClickListener(v -> adbAction("forget"));
+        forgetButton.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
+                .setTitle("Forget paired device?")
+                .setMessage("This clears the saved wireless debugging pairing. You can pair the device again later.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Forget", (d, which) -> adbAction("forget"))
+                .show());
         pageHost.addView(connect);
 
         LinearLayout status = card();
@@ -1109,7 +1123,13 @@ final class NativeUi {
         addTop(progress, buildProgress, 8);
         Button cancel = destructive("Cancel task");
         addAction(progress, cancel, "Stops the active task. Completed output files are left untouched.", 12);
-        cancel.setOnClickListener(v -> post("/api/cancel", new JSONObject(), r -> toast(r.optString("msg", "Cancellation requested"))));
+        cancel.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
+                .setTitle("Cancel the active task?")
+                .setMessage("The current operation will stop. Any completed APK or exported game data will be kept.")
+                .setNegativeButton("Keep working", null)
+                .setPositiveButton("Cancel task", (d, which) ->
+                        post("/api/cancel", new JSONObject(), result -> toast(result.optString("msg", "Cancellation requested"))))
+                .show());
         currentTaskCard = progress;
         pageHost.addView(progress);
 
