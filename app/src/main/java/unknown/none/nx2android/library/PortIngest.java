@@ -49,7 +49,11 @@ public final class PortIngest {
 
     /** Ingest a completed port. Original game dumps are not retained as Library dependencies. */
     public Report ingest(File apk, String fallbackTitle, String fallbackPackage, File ignoredSourceDir) {
-        return ingest(apk, fallbackTitle, fallbackPackage);
+        Report r = new Report();
+        if (apk != null && apk.isFile() && apk.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk"))
+            ingestOne(apk, r, fallbackTitle, fallbackPackage);
+        else r.skipped++;
+        return r;
     }
 
     private void walk(File dir, int depth, Report r) {
