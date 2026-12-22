@@ -75,8 +75,10 @@ public class PortIngestTest {
         check("bad APK on disk does not crash scan", r3.skipped >= 1);
 
         check("scan of missing folder is harmless", ingest.scan(new File(base, "nope")).added == 0);
+        // Use a fresh APK so the unchanged-source fast path does not bypass the reader.
+        File readerFailureApk = apk(out, "reader-failure.apk", "reader-failure");
         PortIngest throwing = new PortIngest(lm, file -> { throw new IllegalStateException("reader failed"); });
-        check("reader failure never escapes ingestion", throwing.ingest(new File(out, "Zelda_build/zelda.apk")).skipped == 1);
+        check("reader failure never escapes ingestion", throwing.ingest(readerFailureApk).skipped == 1);
         System.out.println(failures == 0 ? "ALL PASSED" : failures + " FAILED");
         if (failures != 0) System.exit(1);
     }
