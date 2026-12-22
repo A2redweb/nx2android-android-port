@@ -549,6 +549,24 @@ final class NativeUi {
             addTop(progressCard, setupDetails, 16);
             pageHost.addView(progressCard);
 
+            LinearLayout porter = card();
+            porter.addView(text("Porter version", 18, TEXT, true));
+            addTop(porter, text("Update the porter now so the workspace starts with the newest compatible revision. This can also be done later in Workspace Settings.", 13, MUTED, false), 6);
+            Button updatePorter = primary("Check for porter updates");
+            addAction(porter, updatePorter, "Downloads and validates the porter in the background. Completed APKs are never touched.", 11);
+            updatePorter.setOnClickListener(v -> {
+                updatePorter.setEnabled(false);
+                post("/api/repair", new JSONObject(), r -> {
+                    updatePorter.setEnabled(true);
+                    if (r.optBoolean("started")) {
+                        toast("Porter update started. Follow its progress in Builds.");
+                        showPage("activity");
+                        refreshActivity();
+                    } else toast(r.optString("error", "Could not start porter update."));
+                });
+            });
+            pageHost.addView(porter);
+
             LinearLayout next = card();
             next.addView(text("After setup", 17, TEXT, true));
             addTop(next, text("Choose a game folder, review the build options, then create your first Android port. Your completed APKs stay saved on your device.", 14, MUTED, false), 7);
@@ -644,13 +662,17 @@ final class NativeUi {
             addTop(porter, text("Check upstream and install the newest compatible porter revision. Completed APKs are kept.", 13, MUTED, false), 6);
             Button updatePorter = primary("Check for porter updates");
             addAction(porter, updatePorter, "Fetches the latest compatible porter and validates the local patches.", 11);
-            updatePorter.setOnClickListener(v -> post("/api/repair", new JSONObject(), r -> {
-                if (r.optBoolean("started")) {
-                    toast("Porter update started. Follow its progress in Builds.");
-                    showPage("activity");
-                    refreshActivity();
-                } else toast(r.optString("error", "A task is already running."));
-            }));
+            updatePorter.setOnClickListener(v -> {
+                updatePorter.setEnabled(false);
+                post("/api/repair", new JSONObject(), r -> {
+                    updatePorter.setEnabled(true);
+                    if (r.optBoolean("started")) {
+                        toast("Porter update started. Follow its progress in Builds.");
+                        showPage("activity");
+                        refreshActivity();
+                    } else toast(r.optString("error", "A task is already running."));
+                });
+            });
             pageHost.addView(porter);
 
             LinearLayout maintenance = card();
@@ -946,7 +968,10 @@ final class NativeUi {
             if (r.optBoolean("pending")) {
                 if (healthText != null) healthText.setText("Checking build environment…");
                 if (setupSummary != null) setupSummary.setText("Checking installed components…");
-                if (setupDetails != null) setupDetails.setText("This can take a few minutes on first launch. The check is running in the background.");
+                String stage = r.optString("stage", "");
+                if (setupDetails != null) setupDetails.setText(stage.isEmpty()
+                        ? "Preparing the build tools in the background. The environment check will start automatically afterward."
+                        : stage);
                 main.removeCallbacks(doctorPoll);
                 main.postDelayed(doctorPoll, 1500);
                 return;
