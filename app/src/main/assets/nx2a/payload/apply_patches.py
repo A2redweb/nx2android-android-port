@@ -79,7 +79,7 @@ if NX2A_ARM_HOST:
         _build_source = _build_source.replace(_new_out, _setup, 1)
         _build_source = _build_source.replace(_new_glslc, _new_glslc + "\nif NX2A_ARM_HOST: GLSLC = Path(_sh.which('glslc') or sys.exit('aarch64 host: install glslc'))", 1)
         _build_source = _build_source.replace(_new_strip, "subprocess.run([str(_sh.which('llvm-strip') or _sh.which('llvm-strip-18') or 'strip') if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)  # NX2A_STRIPOPT", 1)
-        _build_source = _build_source.replace(_new_cxx, "CXX = str(_cxxwrap) if NX2A_ARM_HOST else " + _new_cxx, 1)
+        _build_source = _build_source.replace(_new_cxx, "CXX = str(_cxxwrap) if NX2A_ARM_HOST else " + _new_cxx.split(" = ", 1)[1], 1)
         _build.write_text(_build_source)
         print('arm host build: ok')
         print('arm host c++: patched (adrenotools C++ compiler)')
