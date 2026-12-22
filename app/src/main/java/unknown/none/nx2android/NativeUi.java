@@ -523,11 +523,24 @@ final class NativeUi {
         Button validateKeys = pill("Validate required game key", false);
         addAction(files, validateKeys, "Checks for the exact key entry reported missing by the porter. Key values are never displayed or uploaded.", 8);
         validateKeys.setOnClickListener(v -> {
-            saveConfig();
-            get("/api/keys/check", result -> {
-                String message = result.optString("message", "Key check returned no details.");
-                toast(message);
-                if (setupDetails != null) setupDetails.setText(message);
+            String selected = keys == null ? "" : keys.getText().toString().trim();
+            if (selected.isEmpty()) {
+                toast("Choose your prod.keys file first.");
+                return;
+            }
+            JSONObject request = new JSONObject();
+            try { request.put("key", "keys"); request.put("value", selected); }
+            catch (Exception ignored) { }
+            post("/api/config", request, saved -> {
+                if (!saved.optBoolean("ok", false)) {
+                    toast(saved.optString("msg", "Could not save the prod.keys location."));
+                    return;
+                }
+                get("/api/keys/check", result -> {
+                    String message = result.optString("message", "Key check returned no details.");
+                    toast(message);
+                    if (setupDetails != null) setupDetails.setText(message);
+                });
             });
         });
         Button save = primary("Save file locations");
