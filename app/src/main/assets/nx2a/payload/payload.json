@@ -4,7 +4,7 @@
  "porter_sha": "8e030b41caa05b109d497f486cea5f4abd1c7d73",
  "files": {
   "adb_auto.py": "1bd9b7bc9fba898bc6acbb7eb29a3d4a2ee75427cafb98329ff8fe38ec2232a7",
-  "apply_patches.py": "33807eda2f119b77e4f363aa3d6711a6195ee3b01f342f936c5925e73d11ebc9",
+  "apply_patches.py": "57ba8c873254b4cf0e53385f05db760831da55130a8e575ac52118183c54c331",
   "dotnet_probe.py": "866983eb4aa53b567bf69e6574a93b00e315c2a85a2c536e95a123b9ded3e53a",
   "fast_tools.py": "665af40effe497d679cef624e0a0da81874900aa43e9fbfef07d172d7cc32070",
   "inner_setup.sh": "61a9a35d89d26d6ee5e97569d697e884d48f0ab1d304222c56dc90fa14759cea",
