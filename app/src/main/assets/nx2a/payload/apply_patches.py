@@ -565,6 +565,37 @@ optional_patch('data pack file progress (pinned)', 'porter/datapack.py', 'NX2A_P
 """),
 ])
 
+
+# 5p. Avoid repeating Directory.CreateDirectory for every extracted file. RomFS trees
+# contain many files per directory; creating each parent repeatedly adds avoidable
+# Android filesystem/FUSE calls. Keep this local to Copy and preserve file ordering.
+_copy = repo / 'nxnative/dm/tools/nx_extract/Program.cs'
+if _copy.is_file():
+    _cs = _copy.read_text()
+    _start = _cs.find('static void Copy(IFileSystem fs, string dst, string cmpDir)')
+    _end = _cs.find('    static void Write(', _start) if _start >= 0 else -1
+    if _start < 0 or _end < 0:
+        print('extract directory cache: skipped (Copy method layout changed)')
+    else:
+        _body = _cs[_start:_end]
+        if 'NX2A_EXTRACT_DIRCACHE' in _body:
+            print('extract directory cache: already')
+        elif _body.count('Directory.CreateDirectory(op);') == 1 and _body.count('Directory.CreateDirectory(Path.GetDirectoryName(op));') == 1:
+            _body = _body.replace(
+                'long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];',
+                'long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];\\n        var madeDirs = new HashSet<string>(StringComparer.Ordinal);   // NX2A_EXTRACT_DIRCACHE'
+            )
+            _body = _body.replace('Directory.CreateDirectory(op); continue;', 'if (madeDirs.Add(op)) Directory.CreateDirectory(op); continue;')
+            _body = _body.replace('Directory.CreateDirectory(Path.GetDirectoryName(op)); n++; bytes += e.Size;',
+                'string parent = Path.GetDirectoryName(op);\\n            if (madeDirs.Add(parent)) Directory.CreateDirectory(parent);\\n            n++; bytes += e.Size;')
+            _cs = _cs[:_start] + _body + _cs[_end:]
+            _copy.write_text(_cs)
+            print('extract directory cache: ok')
+        else:
+            print('extract directory cache: skipped (Copy method anchors changed)')
+else:
+    print('extract directory cache: skipped (nx_extract source missing)')
+
 # 5o. Parallel RomFS linking. Shared-storage copies are I/O-bound, so run them concurrently.
 optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_LINK', [
 ('''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
@@ -576,20 +607,33 @@ optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_L
             if on_file: on_file()
     return n, b
 ''', '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK
-    from concurrent.futures import ThreadPoolExecutor
-    paths = [Path(root) / f for root, _, files in os.walk(src) for f in files]
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    workers = max(2, min(12, os.cpu_count() or 4))
+    limit = workers * 2
     def _one(s):
+        size = s.stat().st_size
         link_or_copy(s, dst / s.relative_to(src))
-        return s.stat().st_size
+        return size
     n = b = 0
-    with ThreadPoolExecutor(max_workers=max(4, min(16, (os.cpu_count() or 4) * 2))) as pool:
-        for size in pool.map(_one, paths):
-            n += 1; b += size
-            if on_file: on_file()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = set()
+        for root, _, names in os.walk(src):
+            for name in names:
+                pending.add(pool.submit(_one, Path(root) / name))
+                if len(pending) >= limit:
+                    ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in ready:
+                        b += future.result(); n += 1
+                        if on_file: on_file()
+        while pending:
+            ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in ready:
+                b += future.result(); n += 1
+                if on_file: on_file()
     return n, b
 '''),
 ('''    total = sum(1 for _, src, _ in parts if src for p in src.rglob('*') if p.is_file())
-''', '''    total = sum(len(fs) for _, src, _ in parts if src for _, _, fs in os.walk(src))
+''', '''    total = sum(len(names) for _, src, _ in parts if src for _, _, names in os.walk(src))
 '''),
 ])
 
