@@ -260,7 +260,7 @@ def start_job(argv, kind='', options=None):
             if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
             if kind == 'repair':
                 job_log('Checking upstream and updating the porter...')
-                ok, msg = sync_porter(force=True, log=job_log)
+                ok, msg = sync_porter(force=False, log=job_log)
                 if not ok:
                     raise RuntimeError(msg)
                 job_log(msg)
