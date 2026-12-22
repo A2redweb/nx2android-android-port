@@ -797,6 +797,7 @@ final class NativeUi {
         copyLp.leftMargin = dp(8);
         logActions.addView(copy, copyLp);
         addTop(logs, logActions, 10);
+        addTop(logs, text("Technical output shows the raw porter diagnostics. Copy log copies the full output so an error can be investigated.", 12, MUTED, false), 5);
         technical.setOnClickListener(v -> {
             showTechnicalBuildLog = !showTechnicalBuildLog;
             technical.setText(showTechnicalBuildLog ? "Show clean log" : "Technical output");
@@ -838,6 +839,7 @@ final class NativeUi {
 
     private void refreshDoctor(boolean force) {
         get(force ? "/api/doctor?refresh=1" : "/api/doctor", r -> {
+            if (root == null) return;
             if (r.optBoolean("pending")) {
                 if (healthText != null) healthText.setText("Checking build environment…");
                 if (setupSummary != null) setupSummary.setText("Checking installed components…");
@@ -1086,6 +1088,7 @@ final class NativeUi {
 
     void destroy() {
         main.removeCallbacks(poller);
+        main.removeCallbacks(doctorPoll);
         io.shutdownNow();
         root = null;
     }
