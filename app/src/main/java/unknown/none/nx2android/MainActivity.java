@@ -356,7 +356,7 @@ public class MainActivity extends Activity {
             return "Installing the build tools. This can take several minutes…";
         if (log.contains("first run: unpacking ubuntu"))
             return "Preparing the Linux workspace…";
-        if (log.contains("starting the gui") || log.contains("starting nx2android"))
+        if (log.contains("starting the local porter service") || log.contains("starting nx2android"))
             return "Starting the nx2android workspace…";
         if (log.contains("preparing the porter") || log.contains("downloading the porter"))
             return "Preparing the game-porting components…";
