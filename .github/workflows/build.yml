@@ -99,6 +99,7 @@ jobs:
           java -cp "$out" unknown.none.nx2android.library.LibraryStoreTest
           java -cp "$out" unknown.none.nx2android.library.LibraryManagerTest
           java -cp "$out" unknown.none.nx2android.library.PortIngestTest
+          java -cp "$out" unknown.none.nx2android.library.LibrarySearchTest
 
       - name: Build APK on every main push and pull request
         id: chg
