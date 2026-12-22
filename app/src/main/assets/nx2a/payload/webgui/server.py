@@ -124,11 +124,12 @@ def check_update():
         UPD.update(t=time.time(), msg=f'update check failed: {e}'); return False
 
 
-def sync_porter(force=False):
+def sync_porter(force=False, log=print):
     """Serialize porter updates and remember the validated local tree for fast subsequent builds."""
     global PORTER_READY_SHA
     with PORTER_LOCK:
-        ok, msg = porter_sync.sync(force=force)
+        ok, msg = porter_sync.sync(force=force, log=log)
+        prebuilt.invalidate_key_cache()
         if ok and porter_sync.complete():
             PORTER_READY_SHA = porter_sync.commit()
         else:
@@ -183,6 +184,7 @@ def need_porter(log=print):
                 return True
             log('checking porter sources...')
             ok, msg = porter_sync.sync(log=log)
+            prebuilt.invalidate_key_cache()
             log(msg)
             if not ok or not porter_sync.complete() or not (REPO / 'porter' / 'cli.py').is_file():
                 PORTER_READY_SHA = ''
@@ -256,6 +258,16 @@ def start_job(argv, kind='', options=None):
                 job_log('Preparing porter sources...')
                 if not need_porter(job_log): raise RuntimeError('porter installation or patch validation failed. See the porter sync messages above. The build was not started.')
             if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
+            if kind == 'repair':
+                job_log('Checking upstream and updating the porter...')
+                ok, msg = sync_porter(force=True, log=job_log)
+                if not ok:
+                    raise RuntimeError(msg)
+                job_log(msg)
+                with LOCK:
+                    JOB['code'] = 0
+                    JOB['done'] = True
+                return
             tool_env = {}
             if kind in ('port', 'tools'):
                 job_log('Preparing ready-made .NET tools...'); tool_env = need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
@@ -329,10 +341,11 @@ def start_job(argv, kind='', options=None):
         except Exception:
             pass
         JOB['code'] = p.wait()
-        if JOB['kind'] == 'tools' and JOB['code'] == 0:     # check right away that .NET starts on this phone
+        if JOB['kind'] == 'tools' and JOB['code'] == 0:
             try:
-                JOB['lines'].append('ready-made .NET tools:'); JOB['lines'].extend('  ' + l for l in prebuilt.install())
-            except Exception as e: JOB['lines'].append(f'.NET check failed: {e}')
+                JOB['lines'].append('Phone-ready .NET tools: ' + (prebuilt.state() if prebuilt.active() else 'not active; porter-managed fallback remains available'))
+            except Exception as e:
+                JOB['lines'].append(f'.NET status check skipped: {e}')
         if JOB['kind'] == 'port':
             try:
                 txt = '\n'.join(l for l in JOB['lines'] if l.startswith('{"ev": "say"'))
@@ -796,8 +809,8 @@ class H(BaseHTTPRequestHandler):
                 ok, msg = porter_sync.sync()
             return self.j({'ok': ok, 'msg': msg, 'mode': porter_sync.mode(), 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit()})
         if u.path == '/api/repair':
-            if job_active(): return self.j({'ok': False, 'msg': 'A build task is running. Wait for it to finish before repairing the porter.'}, 409)
-            ok, msg = sync_porter(force=True); return self.j({'ok': ok, 'msg': msg, 'porter': porter_sync.state()})
+            if job_active(): return self.j({'started': False, 'error': 'A build task is running. Wait for it to finish before updating the porter.'}, 409)
+            return self.j({'started': start_job([], 'repair')})
         if u.path == '/api/restart':
             threading.Timer(0.5, lambda: os._exit(75)).start(); return self.j({'ok': True})
         self.send('not found', 'text/plain', 404)
