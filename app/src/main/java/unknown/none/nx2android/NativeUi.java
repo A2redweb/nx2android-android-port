@@ -253,7 +253,11 @@ final class NativeUi {
         navContainer.setBackground(dockBackground());
         navContainer.setClipChildren(false);
         navContainer.setClipToPadding(false);
-        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        // Let the dock grow with Android's font scale so tab labels remain readable
+        // instead of being clipped at large accessibility text sizes.
+        float fontScale = activity.getResources().getConfiguration().fontScale;
+        int dockHeightDp = Math.max(68, 44 + Math.round(24f * Math.max(1f, fontScale)));
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(dockHeightDp), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         navLp.setMargins(dp(12), 0, dp(12), dp(8));
         root.addView(navContainer, navLp);
 
@@ -269,8 +273,8 @@ final class NativeUi {
         navIndicator = new View(activity);
         navIndicator.setBackground(round(tint(BLUE, 0x2E), 16, 0, 0));
         navIndicator.setElevation(0f);
-        FrameLayout.LayoutParams indicatorLp = new FrameLayout.LayoutParams(0, dp(52), Gravity.TOP | Gravity.START);
-        indicatorLp.topMargin = dp(10);
+        FrameLayout.LayoutParams indicatorLp = new FrameLayout.LayoutParams(0, dp(Math.max(44, dockHeightDp - 16)), Gravity.TOP | Gravity.START);
+        indicatorLp.topMargin = dp(8);
         navContainer.addView(navIndicator, indicatorLp);
 
         nav = new LinearLayout(activity);
@@ -358,10 +362,12 @@ final class NativeUi {
         item.setStateListAnimator(null);
 
         NavIcon glyph = new NavIcon(id);
-        TextView caption = text(label, 11, MUTED, true);
+        TextView caption = text(label, 12, MUTED, true);
         caption.setGravity(Gravity.CENTER);
-        item.addView(glyph, new LinearLayout.LayoutParams(-1, dp(28)));
-        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, dp(14));
+        caption.setMaxLines(2);
+        caption.setIncludeFontPadding(true);
+        item.addView(glyph, new LinearLayout.LayoutParams(-1, dp(26)));
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, -2);
         labelLp.topMargin = dp(1);
         item.addView(caption, labelLp);
         item.setOnClickListener(v -> {
@@ -546,19 +552,27 @@ final class NativeUi {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(text("Your workspace", 20, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         TextView reload = text("Reload", 15, BLUE, true);
-        reload.setPadding(dp(10), dp(8), 0, dp(8));
+        reload.setGravity(Gravity.CENTER);
+        reload.setPadding(dp(10), dp(8), dp(10), dp(8));
+        reload.setMinHeight(dp(44));
+        reload.setMinWidth(dp(44));
+        reload.setFocusable(true);
+        reload.setContentDescription("Reload workspace checks and saved paths");
         reload.setOnClickListener(v -> reloadWorkspace());
         header.addView(reload);
         workspace.addView(header);
 
         setupSummary = text("Checking your build environment…", 15, MUTED, false);
+        setupSummary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addTop(workspace, setupSummary, 9);
         setupProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         setupProgress.setMax(1000);
         setupProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
         setupProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SURFACE_2));
+        setupProgress.setContentDescription("Build environment check progress");
         addTop(workspace, setupProgress, 12);
         setupDetails = text("Your environment checks will appear here.", 13, MUTED, false);
+        setupDetails.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         setupDetails.setLineSpacing(dp(3), 1f);
         addTop(workspace, setupDetails, 10);
 
@@ -712,7 +726,10 @@ final class NativeUi {
         LinearLayout advanced = card();
         advanced.addView(text("Advanced options", 17, TEXT, true));
         TextView advancedToggle = text("Show advanced options  +", 15, BLUE, true);
-        advancedToggle.setPadding(0, dp(12), 0, dp(8));
+        advancedToggle.setPadding(dp(4), dp(8), dp(4), dp(8));
+        advancedToggle.setMinHeight(dp(44));
+        advancedToggle.setFocusable(true);
+        advancedToggle.setContentDescription("Show advanced porting options");
         LinearLayout advancedBody = new LinearLayout(activity);
         advancedBody.setOrientation(LinearLayout.VERTICAL);
         advancedBody.setVisibility(preferences.getBoolean("advanced_options_open", false) ? View.VISIBLE : View.GONE);
@@ -939,6 +956,7 @@ final class NativeUi {
         addTop(intro, text("Your graphics setup", 25, TEXT, true), 7);
         addTop(intro, text("nx2android checks your GPU, game profile, and available driver builds. It installs compatible app-local drivers without replacing Android's system driver.", 15, MUTED, false), 7);
         driverDeviceInfo = text("Detecting GPU and Vulkan support…", 13, MUTED, false);
+        driverDeviceInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addTop(intro, driverDeviceInfo, 12);
         pageHost.addView(intro);
 
@@ -994,6 +1012,7 @@ final class NativeUi {
         LinearLayout status = card();
         status.addView(text("Compatibility and status", 16, TEXT, true));
         driverStatus = text("Checking driver catalogue…", 13, MUTED, false);
+        driverStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addTop(status, driverStatus, 7);
         pageHost.addView(status);
         applyGameDriverProfile();
@@ -1056,6 +1075,7 @@ final class NativeUi {
         LinearLayout status = card();
         status.addView(text("Device status", 17, TEXT, true));
         deviceStatus = text("Checking connection…", 15, MUTED, false);
+        deviceStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addTop(status, deviceStatus, 8);
         Button refresh = pill("Refresh devices", false);
         addAction(status, refresh, "Checks the current ADB connection state.", 10);
@@ -1091,7 +1111,10 @@ final class NativeUi {
             boolean ready = result.optBoolean("ready");
             boolean paired = result.optBoolean("paired");
             deviceStatus.setText(ready ? "Connected and ready" : paired ? "Paired. Waiting for Wireless debugging to reconnect." : "Not connected. Pair once to enable wireless debugging.");
-            deviceStatus.setTextColor(ready ? GREEN : MUTED);
+            deviceStatus.setTextColor(ready ? GREEN : paired ? ORANGE : MUTED);
+            deviceStatus.setContentDescription(ready ? "Connection status: connected and ready"
+                    : paired ? "Connection status: paired, waiting for wireless debugging to reconnect"
+                    : "Connection status: not connected. Pair this phone to continue.");
             JSONArray devices = result.optJSONArray("devices");
             StringBuilder b = new StringBuilder();
             if (devices != null) for (int i=0;i<devices.length();i++) {
@@ -1108,6 +1131,7 @@ final class NativeUi {
         LinearLayout progress = card();
         progress.addView(text("Current task", 17, TEXT, true));
         buildStage = text("No active task", 15, MUTED, false);
+        buildStage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addTop(progress, buildStage, 8);
         buildElapsed = text("Elapsed: —", 12, MUTED, false);
         addTop(progress, buildElapsed, 4);
@@ -1120,6 +1144,7 @@ final class NativeUi {
         buildProgress.setMax(1000);
         buildProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
         buildProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SURFACE_2));
+        buildProgress.setContentDescription("Current build progress");
         addTop(progress, buildProgress, 8);
         Button cancel = destructive("Cancel task");
         addAction(progress, cancel, "Stops the active task. Completed output files are left untouched.", 12);
@@ -1137,11 +1162,11 @@ final class NativeUi {
         logs.addView(text("Build output", 17, TEXT, true));
         buildLog = text(lastBuildPrettyOutput.isEmpty() ? "Build steps will appear here when a task starts." : (showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput), 13, MUTED, false);
         buildLog.setTextIsSelectable(true);
-        buildLog.setTextSize(12);
+        buildLog.setTextSize(13);
         buildLog.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL));
         buildLog.setLineSpacing(dp(3), 1f);
         buildLog.setPadding(dp(12), dp(12), dp(12), dp(12));
-        buildLog.setBackground(round(SURFACE_2, 12, 0, 0));
+        buildLog.setBackground(round(SURFACE_2, 10, 0, 0));
         addTop(logs, buildLog, 10);
         LinearLayout logActions = new LinearLayout(activity);
         logActions.setOrientation(LinearLayout.HORIZONTAL);
