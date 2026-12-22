@@ -811,6 +811,7 @@ class H(BaseHTTPRequestHandler):
             if o.get('key') == 'keys': o['value'] = norm_keys_path(o.get('value', ''))
             out, err, c = porter('config', o['key'], o['value']); return self.j({'ok': c == 0, 'msg': (err or out)[-300:]})
         if u.path == '/api/drivers':
+            if job_active(): return self.j({'ok': False, 'error': 'Wait for the current port or build task to finish before changing the Turnip default.'}, 409)
             try:
                 raw = str(o.get('path') or '').strip()
                 source = Path(norm_path(raw)).expanduser().resolve() if raw else None
