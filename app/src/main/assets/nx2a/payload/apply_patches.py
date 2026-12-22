@@ -765,4 +765,63 @@ if _toolchain.is_file():
 else:
     print('fast environment doctor: FAILED (porter/toolchain.py missing)')
     failed += 1
+
+# Verify the compact RomFS baseline map before using it for update reconstruction.
+patch('RomFS baseline reconstruction fixture', 'tests/nx_extract_integrity_fixture.cs', 'NX2A_ROMFS_BASELINE_FIXTURE', [
+    ("using System;\n", "using System;\nusing System.Collections.Generic;\n"),
+    ("    static int Main(string[] args) {\n", """    static int BaselineCase(string output) {   // NX2A_ROMFS_BASELINE_FIXTURE
+        var builder = new RomFsBuilder();
+        byte[] first = Payload(), second = new byte[1537];
+        for (int i = 0; i < second.Length; i++) second[i] = (byte)(i * 29 + 11);
+        builder.AddFile("/sample.bin", new StorageFile(new MemoryStorage(first), OpenMode.Read));
+        builder.AddFile("/nested/second.bin", new StorageFile(new MemoryStorage(second), OpenMode.Read));
+        builder.AddFile("/nested/empty.bin", new StorageFile(new MemoryStorage(Array.Empty<byte>()), OpenMode.Read));
+        using var image = builder.Build();
+        image.GetSize(out long imageSize).ThrowIfFailure();
+        if (imageSize > int.MaxValue) return 94;
+        byte[] original = new byte[(int)imageSize];
+        image.Read(0, original.AsSpan()).ThrowIfFailure();
+        using var fs = new RomFsFileSystem(new MemoryStorage(original));
+        var extents = new List<(long Start, long Length, string Path)>();
+        foreach (DirectoryEntryEx e in fs.EnumerateEntries("*", SearchOptions.RecurseSubdirectories)) {
+            if (e.Type != DirectoryEntryType.File) continue;
+            if (!fs.FileTable.TryOpenFile(e.FullPath, out RomFileInfo info) || info.Length != e.Size) return 95;
+            long start = fs.Header.DataOffset + info.Offset;
+            if (info.Offset < 0 || info.Length < 0 || start < fs.Header.DataOffset || start > imageSize - info.Length) return 96;
+            extents.Add((start, info.Length, e.FullPath));
+        }
+        extents.Sort((a, b) => a.Start.CompareTo(b.Start));
+        byte[] sidecar = (byte[])original.Clone();
+        long previousEnd = 0;
+        foreach (var extent in extents) {
+            if (extent.Start < previousEnd) return 97;
+            if (extent.Length > 0) Array.Clear(sidecar, (int)extent.Start, (int)extent.Length);
+            previousEnd = extent.Start + extent.Length;
+        }
+        byte[] rebuilt = (byte[])sidecar.Clone();
+        foreach (var extent in extents) {
+            byte[] bytes = new byte[(int)extent.Length];
+            if (bytes.Length > 0) {
+                using var f = new UniqueRef<IFile>();
+                fs.OpenFile(ref f.Ref, extent.Path.ToU8Span(), OpenMode.Read).ThrowIfFailure();
+                f.Get.Read(out long got, 0, bytes, ReadOption.None).ThrowIfFailure();
+                if (got != bytes.Length) return 98;
+                bytes.CopyTo(rebuilt, (int)extent.Start);
+            }
+        }
+        if (!original.AsSpan().SequenceEqual(rebuilt)) return 99;
+        File.WriteAllBytes(output, rebuilt);
+        return 0;
+    }
+
+    static int Main(string[] args) {
+"""),
+    ("            if (mode == \"usage\") return (int)Call(\"Main\", (object)Array.Empty<string>());\n",
+     "            if (mode == \"baseline\") return BaselineCase(args[1]);\n            if (mode == \"usage\") return (int)Call(\"Main\", (object)Array.Empty<string>());\n"),
+]);
+patch('RomFS baseline reconstruction test', 'tests/test_extract_integrity.py', 'test_romfs_baseline_reconstruction_is_byte_exact', [
+    ("    def test_fatal_metadata_integrity_is_reported_even_with_allow_damaged(self):\n",
+     "    def test_romfs_baseline_reconstruction_is_byte_exact(self):\n        r, out = self.run_case('baseline')\n        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)\n        self.assertTrue(out.is_file())\n\n    def test_fatal_metadata_integrity_is_reported_even_with_allow_damaged(self):\n")
+]);
+
 sys.exit(1 if failed else 0)
