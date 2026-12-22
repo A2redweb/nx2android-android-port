@@ -110,6 +110,7 @@ public final class LibraryStore {
                 if (e.getValue() != null) p.setProperty(e.getKey(), e.getValue());
             }
             p.setProperty("apkSize", Long.toString(staged.size));
+            p.setProperty("apkModified", Long.toString(gameApk(gameId).lastModified()));
             if (!p.containsKey("size")) p.setProperty("size", Long.toString(staged.size));
             p.setProperty("sha256", staged.sha256);
             File metadataTmp = new File(target, "metadata.properties.tmp");
@@ -163,14 +164,17 @@ public final class LibraryStore {
         return p;
     }
 
-    /** Fast listing check. Full SHA-256 verification remains mandatory before install/export. */
+    /** Fast listing check. Size and modification snapshot catch ordinary file changes;
+     * full SHA-256 verification remains mandatory before install/export. */
     public boolean isPresentAndSizeMatches(String gameId) throws IOException {
         if (!isSafeId(gameId)) return false;
         Properties p = readMeta(gameId);
         File apk = gameApk(gameId);
         if (p == null || !apk.isFile()) return false;
         long expected = parseLong(p.getProperty("apkSize", "-1"));
-        return expected >= 0 && apk.length() == expected;
+        if (expected < 0 || apk.length() != expected) return false;
+        long expectedModified = parseLong(p.getProperty("apkModified", "-1"));
+        return expectedModified < 0 || apk.lastModified() == expectedModified;
     }
 
     private static long parseLong(String value) {
