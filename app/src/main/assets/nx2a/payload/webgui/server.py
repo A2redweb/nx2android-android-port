@@ -1055,7 +1055,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/host':
             if job_active(): return self.j({'started': False, 'error': 'Wait for the current task to finish before updating a game's native runtime.'}, 409)
             package = str(o.get('package') or '').strip()
-            if not re.fullmatch(r'[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+', package):
+            if not re.fullmatch(r'[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+', package):
                 return self.j({'started': False, 'error': 'Choose an installed nx2android game with a valid Android package name.'}, 400)
             try: jobs = min(8, max(1, int(o.get('jobs') or 3)))
             except (TypeError, ValueError): jobs = 3
