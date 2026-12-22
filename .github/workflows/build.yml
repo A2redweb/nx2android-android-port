@@ -88,6 +88,18 @@ jobs:
             tests/java/nx2android/TarTest.java
           java -cp "$out/classes" unknown.none.nx2android.TarTest "$out/fixtures"
 
+      - name: Run library tests (JVM)
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/librarytest"
+          rm -rf "$out"; mkdir -p "$out"
+          javac -encoding UTF-8 -d "$out" \
+            $(find app/src/main/java/unknown/none/nx2android/library -name '*.java' -not -path '*/android/*' -not -path '*/ui/*') \
+            tests/java/library/*.java
+          java -cp "$out" unknown.none.nx2android.library.LibraryStoreTest
+          java -cp "$out" unknown.none.nx2android.library.LibraryManagerTest
+          java -cp "$out" unknown.none.nx2android.library.PortIngestTest
+
       - name: Build APK on every main push and pull request
         id: chg
         run: |
