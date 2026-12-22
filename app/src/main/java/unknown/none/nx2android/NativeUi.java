@@ -77,6 +77,7 @@ final class NativeUi {
     private Spinner driverModeSpinner, installedDriverSpinner, catalogDriverSpinner;
     private TextView driverStatus, driverDeviceInfo;
     private JSONArray driverCatalogAssets = new JSONArray();
+    private String driverProfileLoadedFor = "";
     private CheckBox customIdentity;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
     private TextView buildStage, buildPercent, buildElapsed, buildFiles, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
@@ -1060,6 +1061,17 @@ final class NativeUi {
         return "game:" + game;
     }
 
+    private void applyGameDriverProfile() {
+        if (folder == null || driverModeSpinner == null) return;
+        String game = folder.getText().toString().trim();
+        if (game.equals(driverProfileLoadedFor)) return;
+        android.content.SharedPreferences profiles = activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE);
+        String key = "game:" + game;
+        driverModeSpinner.setSelection(driverModeIndex(profiles.getString(key + ":mode", "auto")));
+        if (vulkan != null) vulkan.setText(profiles.getString(key + ":path", ""));
+        driverProfileLoadedFor = game;
+    }
+
     private void loadDriverManager() {
         if (installedDriverSpinner == null || catalogDriverSpinner == null) return;
         if (driverStatus != null) driverStatus.setText("Checking installed libraries and the online catalogue…");
@@ -1157,6 +1169,7 @@ final class NativeUi {
     }
 
     private void startPort() {
+        applyGameDriverProfile();
         if (folder == null || folder.getText().toString().trim().isEmpty()) {
             toast("Choose your game folder first");
             return;
@@ -1184,8 +1197,6 @@ final class NativeUi {
             String driverPath = vulkan == null ? "" : vulkan.getText().toString().trim();
             String driver = mode.equals("system") ? "system" : mode.equals("auto") ? "auto" : "";
             if (mode.equals("turnip")) {
-                JSONObject selected = null;
-                get("/api/drivers", ignored -> {});
                 int index = installedDriverSpinner == null ? -1 : installedDriverSpinner.getSelectedItemPosition();
                 if (index >= 0) {
                     // The selected library path is mirrored in the installed-driver spinner's tag.
@@ -1218,6 +1229,9 @@ final class NativeUi {
 
         post("/api/inspect", inspect, checked -> {
             if (checked.has("error")) { toast(checked.optString("error")); return; }
+            JSONObject driverAdvice = checked.optJSONObject("driver_advice");
+            if (driverAdvice != null && "auto".equals(selectedDriverMode()) && driverStatus != null)
+                driverStatus.setText(driverAdvice.optString("reason", "Automatic driver selection will use the game profile."));
             if (checked.optBoolean("experimental") && !experimental.isChecked()) {
                 toast("No Android profile is available. Enable Experimental to attempt this port.");
                 return;
@@ -1272,6 +1286,7 @@ final class NativeUi {
         if (replaceSigner != null) replaceSigner.setChecked(p.getBoolean("replace_signer", false));
         if (keepWork != null) keepWork.setChecked(p.contains("keep_work") ? p.getBoolean("keep_work", false) : preferences.getBoolean("default_keep_work", false));
         if (folder != null) folder.addTextChangedListener(watcher("folder"));
+        if (folder != null) folder.setOnFocusChangeListener((view, hasFocus) -> { if (!hasFocus) applyGameDriverProfile(); });
         if (appName != null) appName.addTextChangedListener(watcher("app_name"));
         if (packageName != null) packageName.addTextChangedListener(watcher("package"));
         if (portOutput != null) portOutput.addTextChangedListener(watcher("port_output"));
