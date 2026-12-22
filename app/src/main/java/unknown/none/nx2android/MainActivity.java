@@ -134,7 +134,7 @@ public class MainActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
-        content.setPadding(26*p, 34*p, 26*p, 24*p);
+        content.setPadding(22*p, 28*p, 22*p, 24*p);
         outer.addView(content, new ScrollView.LayoutParams(-1, -1));
         root.addView(outer, new FrameLayout.LayoutParams(-1, -1));
 
@@ -143,31 +143,31 @@ public class MainActivity extends Activity {
         TextView mark = new TextView(this);
         mark.setText("nx");
         mark.setTextColor(0xFFFFFFFF);
-        mark.setTextSize(21);
-        mark.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        mark.setTextSize(20);
+        mark.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         mark.setGravity(Gravity.CENTER);
         GradientDrawable markBg = new GradientDrawable();
         markBg.setColor(accent);
-        markBg.setCornerRadius(17*p);
+        markBg.setCornerRadius(15*p);
         mark.setBackground(markBg);
         brandRow.addView(mark, new LinearLayout.LayoutParams(54*p, 54*p));
         TextView brand = new TextView(this);
         brand.setText("nx2android");
         brand.setTextColor(ink);
         brand.setTextSize(17);
-        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(-2, -2);
         brandLp.leftMargin = 13*p;
         brandRow.addView(brand, brandLp);
         content.addView(brandRow);
 
         TextView title = new TextView(this);
-        title.setText(firstRun ? "let’s get nx2android\nready to build" : "starting nx2android");
+        title.setText(firstRun ? "Let’s get nx2android\nready to build" : "Starting nx2android");
         title.setTextColor(ink);
-        title.setTextSize(firstRun ? 29 : 27);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setTextSize(firstRun ? 30 : 28);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setLetterSpacing(-0.035f);
-        title.setGravity(Gravity.CENTER);
+        title.setGravity(Gravity.START);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
         titleLp.topMargin = 30*p;
         content.addView(title, titleLp);
@@ -178,7 +178,7 @@ public class MainActivity extends Activity {
                 : "Loading your build environment and starting the local services.");
         subtitle.setTextColor(muted);
         subtitle.setTextSize(14);
-        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setGravity(Gravity.START);
         subtitle.setLineSpacing(3*p, 1f);
         LinearLayout.LayoutParams subtitleLp = new LinearLayout.LayoutParams(-1, -2);
         subtitleLp.topMargin = 10*p;
@@ -187,13 +187,12 @@ public class MainActivity extends Activity {
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(20*p, 20*p, 20*p, 20*p);
+        panel.setPadding(18*p, 18*p, 18*p, 18*p);
         GradientDrawable panelBg = new GradientDrawable();
         panelBg.setColor(dark ? 0xFF1C1C1E : 0xFFFFFFFF);
-        panelBg.setCornerRadius(20*p);
-        panelBg.setStroke(1*p, dark ? 0xFF38383A : 0xFFE5E5EA);
+        panelBg.setCornerRadius(18*p);
         panel.setBackground(panelBg);
-        panel.setElevation(2*p);
+        panel.setElevation(0f);
         content.addView(panel, new LinearLayout.LayoutParams(-1, -2));
 
         TextView eyebrow = new TextView(this);
@@ -245,7 +244,7 @@ public class MainActivity extends Activity {
                 number.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
                 number.setGravity(Gravity.CENTER);
                 GradientDrawable numberBg = new GradientDrawable();
-                numberBg.setColor(dark ? 0xFF2C2A4A : 0xFFF0EFFF);
+                numberBg.setColor(dark ? 0x332D8CFF : 0x1A007AFF);
                 numberBg.setCornerRadius(9*p);
                 number.setBackground(numberBg);
                 row.addView(number, new LinearLayout.LayoutParams(32*p, 30*p));
@@ -299,8 +298,8 @@ public class MainActivity extends Activity {
         copy.setTextColor(accent);
         copy.setMinHeight(48*p);
         GradientDrawable copyBg = new GradientDrawable();
-        copyBg.setColor(dark ? 0xFF2C2C2E : 0xFFE5E5EA);
-        copyBg.setCornerRadius(13*p);
+        copyBg.setColor(dark ? 0x332D8CFF : 0x1A007AFF);
+        copyBg.setCornerRadius(12*p);
         copy.setBackground(copyBg);
         copy.setOnClickListener(v -> {
             ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
@@ -314,7 +313,7 @@ public class MainActivity extends Activity {
         retry.setMinHeight(48*p);
         GradientDrawable retryBg = new GradientDrawable();
         retryBg.setColor(accent);
-        retryBg.setCornerRadius(13*p);
+        retryBg.setCornerRadius(12*p);
         retry.setBackground(retryBg);
         retry.setOnClickListener(v -> {
             Intent i = new Intent(this, ProotService.class);
