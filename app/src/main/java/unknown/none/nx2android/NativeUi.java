@@ -104,7 +104,6 @@ final class NativeUi {
     private boolean taskRunning = false;
     private boolean appearanceRefreshPending = false;
     private boolean currentJobProducedApk = false;
-    private String activePortOutputDir = "";
     private double activeStartedAt = 0;
     private final Runnable elapsedTicker = new Runnable() {
         @Override public void run() {
@@ -1605,8 +1604,6 @@ final class NativeUi {
         post("/api/port", options, result -> {
             if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
             taskRunning = true;
-            activePortOutputDir = options.optString("out", "").trim();
-            if (activePortOutputDir.isEmpty()) activePortOutputDir = panelOutputFallback().getAbsolutePath();
             since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; apkPath = ""; dataPackage = ""; currentJobProducedApk = false; showPage("activity"); toast("Port started");
         });
     }
