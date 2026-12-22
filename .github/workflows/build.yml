@@ -97,7 +97,7 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         if: steps.chg.outputs.build == 'true'
-        with: { gradle-version: '8.10.2' }
+        with: { gradle-version: '9.3.1' }
       - name: Bundle proot and the Ubuntu rootfs
         if: steps.chg.outputs.build == 'true'
         run: |
