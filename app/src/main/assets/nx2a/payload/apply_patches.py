@@ -597,7 +597,7 @@ else:
     print('extract directory cache: skipped (nx_extract source missing)')
 
 # 5o. Parallel RomFS linking. Shared-storage copies are I/O-bound, so run them concurrently.
-optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_LINK', [
+optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_LINK_V2', [
 ('''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
     n = b = 0
     for root, _, files in os.walk(src):
@@ -606,7 +606,7 @@ optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_L
             link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
             if on_file: on_file()
     return n, b
-''', '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK
+''', '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK_V2
     from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
     workers = max(2, min(12, os.cpu_count() or 4))
     limit = workers * 2
