@@ -71,6 +71,13 @@ public final class PortIngest {
 
     private void ingestOne(File apk, Report r, String fallbackTitle, String fallbackPackage) {
         try {
+            File dataDir = dataPackDir(apk);
+            // An unchanged output APK and data-pack manifest need no metadata read,
+            // SHA-256 pass, or recursive data-size calculation.
+            if (manager.isKnownSourceSnapshot(apk, dataDir)) {
+                r.alreadyPresent++;
+                return;
+            }
             ApkInfo info = reader.read(apk);
             ApkInfo pack = readDataPackInfo(apk);
             String packageName = info == null ? "" : info.packageName;
@@ -78,7 +85,6 @@ public final class PortIngest {
             if (packageName == null || packageName.trim().isEmpty()) packageName = pack == null ? "" : pack.packageName;
             if (packageName == null || packageName.trim().isEmpty()) { r.skipped++; return; }
             String sha = LibraryStore.sha256(apk);
-            File dataDir = dataPackDir(apk);
             long dataBytes = directorySize(dataDir);
             if (manager.hasSha(sha)) {
                 manager.updateDataPackInfo(apk, dataDir, dataBytes);
