@@ -25,7 +25,7 @@ public class PortIngestTest {
         File zeldaData = new File(out, "Zelda_build/zelda-data");
         zeldaData.mkdirs();
         Files.write(new File(zeldaData, "nx2a-data.json").toPath(),
-                "{\"name\":\"Zelda\",\"package\":\"com.nintendo.zelda\"}".getBytes());
+                "{\"name\":\"Zelda\",\"package\":\"com.nintendo.zelda\",\"version\":\"v65536\",\"display\":\"1.0.0\",\"title_id\":\"0100123456789000\"}".getBytes());
         Files.write(new File(zeldaData, "content.bin").toPath(), new byte[8192]);
         apk(new File(out, "nested/deeper"), "mario.apk", "mario-bytes");
         apk(out, "junkfile.apk", "no-package"); // reader will say unreadable
@@ -55,6 +55,8 @@ public class PortIngestTest {
         check("Library total includes associated data pack", zelda != null
                 && zelda.dataSizeBytes == expectedDataBytes
                 && zelda.sizeBytes == zelda.apkSizeBytes + expectedDataBytes);
+        check("Library records Switch title ID and game version", zelda != null
+                && zelda.titleId.equals("0100123456789000") && zelda.gameVersion.equals("v65536"));
         check("missing title falls back to file name", lm.list().stream().anyMatch(g -> g.title.equals("mario")));
         File sourceFolder = new File(base, "original-game-source");
         sourceFolder.mkdirs();
