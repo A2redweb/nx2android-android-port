@@ -90,6 +90,14 @@ final class NativeUi {
     private int lastCompletedLogSeq = -1;
     private boolean taskRunning = false;
     private boolean appearanceRefreshPending = false;
+    private double activeStartedAt = 0;
+    private final Runnable elapsedTicker = new Runnable() {
+        @Override public void run() {
+            if (root == null || !taskRunning || buildElapsed == null || activeStartedAt <= 0) return;
+            buildElapsed.setText(elapsedLabel(activeStartedAt));
+            main.postDelayed(this, 1000);
+        }
+    };
 
     NativeUi(MainActivity activity) {
         this.activity = activity;
@@ -1147,6 +1155,7 @@ final class NativeUi {
     void destroy() {
         main.removeCallbacks(poller);
         main.removeCallbacks(doctorPoll);
+        main.removeCallbacks(elapsedTicker);
         io.shutdownNow();
         root = null;
     }
@@ -1256,6 +1265,17 @@ final class NativeUi {
     private void updateSummary(JSONObject r) {
         boolean running = r.optBoolean("running");
         taskRunning = running;
+        double startedAt = r.optDouble("started_at", 0);
+        if (running) {
+            if (startedAt > 0 && startedAt != activeStartedAt) {
+                activeStartedAt = startedAt;
+                main.removeCallbacks(elapsedTicker);
+                main.post(elapsedTicker);
+            }
+        } else {
+            main.removeCallbacks(elapsedTicker);
+            activeStartedAt = startedAt;
+        }
         if (buildStage == null) return;
         String kind = r.optString("kind", "");
         if (currentTaskCard != null) currentTaskCard.setVisibility(running ? View.VISIBLE : View.GONE);
@@ -1263,7 +1283,7 @@ final class NativeUi {
             int code = r.optInt("code", 0);
             buildStage.setText(kind.isEmpty() ? "No recent task" : (code == 0 ? "Task completed" : "Task failed · exit code " + code));
             buildStage.setTextColor(kind.isEmpty() ? MUTED : (code == 0 ? GREEN : RED));
-            if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
+            if (buildElapsed != null) buildElapsed.setText(elapsedLabel(startedAt));
             if (buildPercent != null) {
                 buildPercent.setText(kind.isEmpty() ? "—" : (code == 0 ? "Complete" : "Failed"));
                 buildPercent.setTextColor(kind.isEmpty() ? MUTED : (code == 0 ? GREEN : RED));
@@ -1275,7 +1295,7 @@ final class NativeUi {
             }
             return;
         }
-        if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
+        if (buildElapsed != null) buildElapsed.setText(elapsedLabel(startedAt));
         buildStage.setText(r.optString("stage", "Working…"));
         buildStage.setTextColor(TEXT);
         if (buildPercent != null) {
