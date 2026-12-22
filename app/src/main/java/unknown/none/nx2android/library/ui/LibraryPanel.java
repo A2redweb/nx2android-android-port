@@ -225,11 +225,6 @@ public final class LibraryPanel {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         if (g.installed) actions.addView(action("Launch", BLUE, v -> launch(g)));
         else if (g.saved) actions.addView(action("Install", BLUE, v -> install(g)));
-        if (g.saved && !g.dataPath.isEmpty()) {
-            File dataPack = new File(g.dataPath);
-            if (new File(dataPack, "baseline/extents.json").isFile())
-                actions.addView(action("Update", BLUE, v -> host.updateGame(g)));
-        }
         actions.addView(action("Settings", MUTED, v -> showGameSettings(g)));
         if (g.saved) {
             actions.addView(action("Export", MUTED, v -> export(g)));
@@ -284,49 +279,32 @@ public final class LibraryPanel {
         LinearLayout content = new LinearLayout(ctx);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(20), dp(8), dp(20), dp(4));
-        content.addView(text("Game details", 14, MUTED, true));
-        content.addView(text("Package: " + (g.packageName.isEmpty() ? "Unknown" : g.packageName), 14, TEXT, false), lp(0, 8, 0, 0));
-        if (!g.gameVersion.isEmpty()) content.addView(text("Game version: " + g.gameVersion, 14, TEXT, false), lp(0, 6, 0, 0));
-        if (!g.titleId.isEmpty()) content.addView(text("Title ID: " + g.titleId, 14, TEXT, false), lp(0, 6, 0, 0));
-        if (!g.dataPath.isEmpty()) content.addView(text("Data pack: " + g.dataPath, 12, MUTED, false), lp(0, 8, 0, 0));
-        EditText rename = new EditText(ctx);
-        rename.setSingleLine(true);
-        rename.setText(g.title);
-        rename.setSelectAllOnFocus(true);
-        rename.setHint("Game name");
-        rename.setTextColor(TEXT);
-        rename.setHintTextColor(MUTED);
-        rename.setPadding(dp(12), dp(10), dp(12), dp(10));
-        rename.setBackground(roundInput());
-        content.addView(text("Library name", 14, MUTED, true), lp(0, 16, 0, 4));
-        content.addView(rename, lp(0, 0, 0, 4));
-        AlertDialog dialog = new AlertDialog.Builder(ctx)
-                .setTitle("Game settings")
-                .setView(content)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", null)
-                .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String value = rename.getText() == null ? "" : rename.getText().toString().trim();
-            if (value.isEmpty()) { rename.setError("Enter a game name"); return; }
-            new Thread(() -> {
-                try {
-                    manager.renameGame(g.gameId, value);
-                    main.post(() -> { dialog.dismiss(); refresh(); toast("Game settings saved"); });
-                } catch (Exception e) {
-                    main.post(() -> rename.setError(e.getMessage()));
-                }
-            }, "library-game-settings").start();
-        }));
-        dialog.show();
-    }
 
-    private android.graphics.drawable.Drawable roundInput() {
-        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
-        d.setColor(SURFACE);
-        d.setCornerRadius(dp(10));
-        d.setStroke(dp(1), 0x33000000);
-        return d;
+        content.addView(text("Game update", 15, TEXT, true));
+        content.addView(text("Apply an update NSP to this game's existing data pack. The original game dump is not needed when the data pack has an update-ready baseline.", 13, MUTED, false), lp(0, 5, 0, 8));
+        File dataPack = g.dataPath.isEmpty() ? null : new File(g.dataPath);
+        boolean updateReady = g.saved && dataPack != null
+                && new File(dataPack, "baseline/extents.json").isFile();
+        Button update = button(updateReady ? "Choose update NSP" : "Update unavailable", updateReady ? BLUE : SURFACE,
+                updateReady ? Color.WHITE : MUTED);
+        update.setEnabled(updateReady);
+        content.addView(update, lp(0, 0, 0, 16));
+
+        content.addView(text("FSR", 15, TEXT, true));
+        content.addView(text("FidelityFX Super Resolution is not currently exposed by the nx2android game runtime. I checked the app and porter integration, and there is no FSR control or runtime hook to connect yet. I won't add a fake switch that has no effect.", 13, MUTED, false), lp(0, 5, 0, 0));
+
+        if (!g.packageName.isEmpty())
+            content.addView(text("Package: " + g.packageName, 12, MUTED, false), lp(0, 14, 0, 0));
+        AlertDialog dialog = new AlertDialog.Builder(ctx)
+                .setTitle(g.title + " settings")
+                .setView(content)
+                .setNegativeButton("Close", null)
+                .create();
+        update.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (updateReady) host.updateGame(g);
+        });
+        dialog.show();
     }
 
     private void confirmRemove(LibraryManager.GameView g) {
