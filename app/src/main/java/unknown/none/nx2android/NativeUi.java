@@ -229,7 +229,7 @@ final class NativeUi {
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
         titleLp.topMargin = dp(18);
         shell.addView(pageTitle, titleLp);
-        pageSubtitle = text("Your games, ready for Android.", 14, MUTED, false);
+        pageSubtitle = text("Your games, ready for Android.", 15, MUTED, false);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
         subLp.topMargin = dp(4);
         shell.addView(pageSubtitle, subLp);
@@ -321,7 +321,7 @@ final class NativeUi {
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-2, -2);
         nameLp.topMargin = dp(19);
         content.addView(name, nameLp);
-        TextView caption = text("YOUR GAMES, READY FOR ANDROID", 10, MUTED, true);
+        TextView caption = text("YOUR GAMES, READY FOR ANDROID", 11, MUTED, true);
         caption.setLetterSpacing(.13f);
         caption.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams captionLp = new LinearLayout.LayoutParams(-2, -2);
@@ -355,7 +355,7 @@ final class NativeUi {
         item.setStateListAnimator(null);
 
         NavIcon glyph = new NavIcon(id);
-        TextView caption = text(label, 10, MUTED, true);
+        TextView caption = text(label, 11, MUTED, true);
         caption.setGravity(Gravity.CENTER);
         item.addView(glyph, new LinearLayout.LayoutParams(-1, dp(28)));
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, dp(14));
@@ -535,14 +535,14 @@ final class NativeUi {
         LinearLayout workspace = card();
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(text("Your workspace", 18, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView reload = text("Reload", 14, BLUE, true);
+        header.addView(text("Your workspace", 20, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView reload = text("Reload", 15, BLUE, true);
         reload.setPadding(dp(10), dp(8), 0, dp(8));
         reload.setOnClickListener(v -> reloadWorkspace());
         header.addView(reload);
         workspace.addView(header);
 
-        setupSummary = text("Checking your build environment…", 14, MUTED, false);
+        setupSummary = text("Checking your build environment…", 15, MUTED, false);
         addTop(workspace, setupSummary, 9);
         setupProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         setupProgress.setMax(1000);
@@ -564,7 +564,7 @@ final class NativeUi {
         pageHost.addView(workspace);
 
         LinearLayout files = card();
-        files.addView(text("File locations", 18, TEXT, true));
+        files.addView(text("File locations", 20, TEXT, true));
         addTop(files, text("Choose the actual prod.keys file. Once selected, nx2android saves its location automatically.", 13, MUTED, false), 7);
         keys = field("Path to prod.keys");
         keys.setSingleLine(true);
@@ -584,7 +584,7 @@ final class NativeUi {
         pageHost.addView(files);
 
         LinearLayout porter = card();
-        porter.addView(text("Porter", 18, TEXT, true));
+        porter.addView(text("Porter", 20, TEXT, true));
         addTop(porter, text("Keep the porter revision current. Updating it does not remove completed APKs.", 13, MUTED, false), 7);
         Button updatePorter = primary("Check for porter updates");
         addAction(porter, updatePorter, "Downloads and validates the latest compatible porter in the background.", 9);
@@ -603,7 +603,7 @@ final class NativeUi {
 
 
             LinearLayout tools = card();
-            tools.addView(text("Repair tools", 18, TEXT, true));
+            tools.addView(text("Repair tools", 20, TEXT, true));
             addTop(tools, text("Use these if a required component is missing or damaged.", 13, MUTED, false), 7);
             Button repair = pill("Repair Android build tools", false);
             addAction(tools, repair, "Checks and reinstalls the Android NDK and required utilities.", 8);
@@ -620,7 +620,7 @@ final class NativeUi {
             pageHost.addView(tools);
 
             LinearLayout storage = card();
-            storage.addView(text("Storage", 18, TEXT, true));
+            storage.addView(text("Storage", 20, TEXT, true));
             addTop(storage, text("Remove temporary build files without touching finished APKs or exported game data.", 13, MUTED, false), 7);
             Button clean = destructive("Remove temporary files");
             addAction(storage, clean, "Only temporary working files are eligible for cleanup.", 8);
@@ -693,7 +693,7 @@ final class NativeUi {
 
         LinearLayout advanced = card();
         advanced.addView(text("Advanced options", 17, TEXT, true));
-        TextView advancedToggle = text("Show advanced options  +", 14, BLUE, true);
+        TextView advancedToggle = text("Show advanced options  +", 15, BLUE, true);
         advancedToggle.setPadding(0, dp(12), 0, dp(8));
         LinearLayout advancedBody = new LinearLayout(activity);
         advancedBody.setOrientation(LinearLayout.VERTICAL);
@@ -736,10 +736,10 @@ final class NativeUi {
         addTop(driverShortcut, openDrivers, 9);
         openDrivers.setOnClickListener(v -> showPage("drivers"));
         advancedBody.addView(driverShortcut);
-        addTop(advancedBody, text("Compatibility", 14, TEXT, true), 12);
+        addTop(advancedBody, text("Compatibility", 15, TEXT, true), 12);
         advancedBody.addView(checkRow(experimental, "Allows unsupported or experimental game profiles. Compatibility and stability are not guaranteed."));
         advancedBody.addView(checkRow(replaceSigner, "Re-signs the output APK when its existing signing configuration prevents installation."));
-        addTop(advancedBody, text("Build files", 14, TEXT, true), 9);
+        addTop(advancedBody, text("Build files", 15, TEXT, true), 9);
         advancedBody.addView(checkRow(keepWork, "Keeps intermediate files after the port finishes. Uses additional storage and can help with troubleshooting."));
         pageHost.addView(advanced);
 
@@ -771,7 +771,7 @@ final class NativeUi {
             panel.setPadding(dp(18), dp(16), dp(18), dp(14));
             panel.setBackground(round(SURFACE, 22, isDarkPalette() ? 0xFF48484A : 0xFFE1E1E6, 1));
 
-            TextView heading = text(menuTitle, 18, TEXT, true);
+            TextView heading = text(menuTitle, 20, TEXT, true);
             panel.addView(heading, new LinearLayout.LayoutParams(-1, -2));
             TextView hint = text("Select an option", 13, MUTED, false);
             LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
@@ -861,13 +861,13 @@ final class NativeUi {
         eyebrow.setLetterSpacing(.12f);
         intro.addView(eyebrow);
         addTop(intro, text("Your graphics setup", 25, TEXT, true), 7);
-        addTop(intro, text("nx2android checks your GPU, game profile, and available driver builds. It installs compatible app-local drivers without replacing Android's system driver.", 14, MUTED, false), 7);
+        addTop(intro, text("nx2android checks your GPU, game profile, and available driver builds. It installs compatible app-local drivers without replacing Android's system driver.", 15, MUTED, false), 7);
         driverDeviceInfo = text("Detecting GPU and Vulkan support…", 13, MUTED, false);
         addTop(intro, driverDeviceInfo, 12);
         pageHost.addView(intro);
 
         LinearLayout automatic = card();
-        automatic.addView(text("Automatic driver", 18, TEXT, true));
+        automatic.addView(text("Automatic driver", 20, TEXT, true));
         addTop(automatic, text("Recommended. nx2android chooses the safest compatible driver for each game. It can install a verified Turnip build when your Adreno GPU supports it, then only activates it for profiles that need it.", 13, MUTED, false), 6);
         driverModeSpinner = new AppleMenuSpinner(activity);
         driverModeSpinner.setMenuTitle("Driver preference");
@@ -878,7 +878,7 @@ final class NativeUi {
         pageHost.addView(automatic);
 
         LinearLayout installed = card();
-        installed.addView(text("Installed drivers", 18, TEXT, true));
+        installed.addView(text("Installed drivers", 20, TEXT, true));
         addTop(installed, text("App-local libraries available to compatible game profiles.", 13, MUTED, false), 4);
         installedDriverSpinner = new AppleMenuSpinner(activity);
         installedDriverSpinner.setMenuTitle("Installed drivers");
@@ -895,7 +895,7 @@ final class NativeUi {
         pageHost.addView(installed);
 
         LinearLayout catalogue = card();
-        catalogue.addView(text("Driver catalogue", 18, TEXT, true));
+        catalogue.addView(text("Driver catalogue", 20, TEXT, true));
         addTop(catalogue, text("Multiple verified community Turnip builds from maintained driver repositories. Every download must match its published SHA-256 checksum before it is installed.", 13, MUTED, false), 6);
         catalogDriverSpinner = new AppleMenuSpinner(activity);
         catalogDriverSpinner.setMenuTitle("Available driver builds");
@@ -906,7 +906,7 @@ final class NativeUi {
         pageHost.addView(catalogue);
 
         LinearLayout custom = card();
-        custom.addView(text("Custom driver", 18, TEXT, true));
+        custom.addView(text("Custom driver", 20, TEXT, true));
         addTop(custom, text("For advanced users. Select an arm64 Vulkan library supplied by a trusted source.", 13, MUTED, false), 5);
         vulkan = field("Path to an arm64 Vulkan .so or .zip");
         addTop(custom, vulkan, 8);
@@ -974,7 +974,7 @@ final class NativeUi {
 
         LinearLayout status = card();
         status.addView(text("Device status", 17, TEXT, true));
-        deviceStatus = text("Checking connection…", 14, MUTED, false);
+        deviceStatus = text("Checking connection…", 15, MUTED, false);
         addTop(status, deviceStatus, 8);
         Button refresh = pill("Refresh devices", false);
         addAction(status, refresh, "Checks the current ADB connection state.", 10);
@@ -1026,7 +1026,7 @@ final class NativeUi {
     private void buildActivity() {
         LinearLayout progress = card();
         progress.addView(text("Current task", 17, TEXT, true));
-        buildStage = text("No active task", 14, MUTED, false);
+        buildStage = text("No active task", 15, MUTED, false);
         addTop(progress, buildStage, 8);
         buildElapsed = text("Elapsed: —", 12, MUTED, false);
         addTop(progress, buildElapsed, 4);
@@ -1936,7 +1936,7 @@ final class NativeUi {
         TextView[] choices = new TextView[values.length];
         for (int i = 0; i < labels.length; i++) {
             final String value = values[i];
-            TextView choice = text(labels[i], 14, TEXT, true);
+            TextView choice = text(labels[i], 15, TEXT, true);
             choice.setGravity(Gravity.CENTER);
             choice.setPadding(dp(4), dp(7), dp(4), dp(7));
             choices[i] = choice;
@@ -2176,7 +2176,7 @@ final class NativeUi {
     }
     private CheckBox check(String label) {
         CheckBox c = new CheckBox(activity);
-        c.setText(label); c.setTextColor(TEXT); c.setTextSize(14);
+        c.setText(label); c.setTextColor(TEXT); c.setTextSize(15);
         c.setButtonTintList(android.content.res.ColorStateList.valueOf(BLUE));
         c.setPadding(0, dp(5), 0, dp(5));
         return c;
