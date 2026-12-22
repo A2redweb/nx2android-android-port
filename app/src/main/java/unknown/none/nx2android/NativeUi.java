@@ -480,6 +480,7 @@ final class NativeUi {
     }
 
     private void showPage(String id) {
+        if (folder != null) selectedGameFolder = folder.getText().toString().trim();
         page = id;
         final int transition = ++pageTransition;
         updateNav();
@@ -822,6 +823,26 @@ final class NativeUi {
         addTop(status, driverStatus, 7);
         pageHost.addView(status);
         applyGameDriverProfile();
+        driverModeSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                String mode = position == 1 ? "system" : position == 2 ? "turnip" : position == 3 ? "custom" : "auto";
+                activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE).edit()
+                        .putString(driverProfileKey() + ":mode", mode).apply();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
+        installedDriverSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
+                Object tag = installedDriverSpinner.getTag();
+                if (tag instanceof java.util.ArrayList) {
+                    java.util.ArrayList<?> paths = (java.util.ArrayList<?>) tag;
+                    if (position >= 0 && position < paths.size())
+                        activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE).edit()
+                                .putString(driverProfileKey() + ":path", String.valueOf(paths.get(position))).apply();
+                }
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) { }
+        });
         loadDriverManager();
     }
 
@@ -1117,7 +1138,11 @@ final class NativeUi {
     }
 
     private String selectedDriverMode() {
-        int position = driverModeSpinner == null ? 0 : driverModeSpinner.getSelectedItemPosition();
+        if (driverModeSpinner == null) {
+            return activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE)
+                    .getString(driverProfileKey() + ":mode", "auto");
+        }
+        int position = driverModeSpinner.getSelectedItemPosition();
         return position == 1 ? "system" : position == 2 ? "turnip" : position == 3 ? "custom" : "auto";
     }
 
@@ -1276,7 +1301,8 @@ final class NativeUi {
             }
             if (jobCount > 0) options.put("jobs", jobCount);
             String mode = selectedDriverMode();
-            String driverPath = vulkan == null ? "" : vulkan.getText().toString().trim();
+            android.content.SharedPreferences driverPrefs = activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE);
+            String driverPath = vulkan == null ? driverPrefs.getString(driverProfileKey() + ":path", "") : vulkan.getText().toString().trim();
             String driver = mode.equals("system") ? "system" : mode.equals("auto") ? "auto" : "";
             if (mode.equals("turnip")) {
                 int index = installedDriverSpinner == null ? -1 : installedDriverSpinner.getSelectedItemPosition();
@@ -1288,6 +1314,7 @@ final class NativeUi {
                         if (index < paths.size()) driver = String.valueOf(paths.get(index));
                     }
                 }
+                if (driver.isEmpty()) driver = driverPrefs.getString(driverProfileKey() + ":path", "");
                 if (driver.isEmpty()) { toast("Install a Turnip driver first, or choose Auto."); return; }
             } else if (mode.equals("custom")) {
                 if (driverPath.isEmpty()) { toast("Choose a custom Vulkan .so or .zip first."); return; }
