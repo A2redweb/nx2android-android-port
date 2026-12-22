@@ -212,7 +212,12 @@ public final class LibraryPanel {
         head.addView(status);
         card.addView(head);
 
-        String detail = (g.versionName.isEmpty() ? "" : "Version " + g.versionName + " · ") + formatSize(g.sizeBytes);
+        String detail = (g.versionName.isEmpty() ? "" : "Version " + g.versionName + " · ")
+                + formatSize(g.sizeBytes) + " total";
+        if (g.dataSizeBytes > 0) {
+            detail += "  ·  APK " + formatSize(g.apkSizeBytes)
+                    + " + data " + formatSize(g.dataSizeBytes);
+        }
         card.addView(text(detail, 13, MUTED, false), lp(0, 2, 0, 10));
 
         LinearLayout actions = new LinearLayout(ctx);
