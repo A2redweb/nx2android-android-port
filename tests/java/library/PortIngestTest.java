@@ -22,6 +22,11 @@ public class PortIngestTest {
         File base = Files.createTempDirectory("ingest-").toFile();
         File out = new File(base, "Ports");
         apk(new File(out, "Zelda_build"), "zelda.apk", "zelda-bytes");
+        File zeldaData = new File(out, "Zelda_build/zelda-data");
+        zeldaData.mkdirs();
+        Files.write(new File(zeldaData, "nx2a-data.json").toPath(),
+                "{\"name\":\"Zelda\",\"package\":\"com.nintendo.zelda\"}".getBytes());
+        Files.write(new File(zeldaData, "content.bin").toPath(), new byte[8192]);
         apk(new File(out, "nested/deeper"), "mario.apk", "mario-bytes");
         apk(out, "junkfile.apk", "no-package"); // reader will say unreadable
         File notApk = new File(out, "readme.txt"); Files.write(notApk.toPath(), "x".getBytes());
@@ -44,6 +49,12 @@ public class PortIngestTest {
         check("non-APK files ignored", r1.alreadyPresent == 0);
         check("port output untouched", new File(out, "Zelda_build/zelda.apk").length() == zeldaLen);
         check("library has two games", lm.list().size() == 2);
+        LibraryManager.GameView zelda = lm.list().stream().filter(g -> g.title.equals("Zelda")).findFirst().orElse(null);
+        long expectedDataBytes = new File(zeldaData, "nx2a-data.json").length()
+                + new File(zeldaData, "content.bin").length();
+        check("Library total includes associated data pack", zelda != null
+                && zelda.dataSizeBytes == expectedDataBytes
+                && zelda.sizeBytes == zelda.apkSizeBytes + expectedDataBytes);
         check("missing title falls back to file name", lm.list().stream().anyMatch(g -> g.title.equals("mario")));
 
         PortIngest.Report r2 = ingest.scan(out);
