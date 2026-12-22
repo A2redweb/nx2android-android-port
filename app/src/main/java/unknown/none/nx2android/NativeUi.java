@@ -568,12 +568,7 @@ final class NativeUi {
             addAction(storage, clean, "Only temporary working files are eligible for cleanup.", 8);
             clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
             pageHost.addView(storage);
-         else {
-            LinearLayout next = card();
-            next.addView(text("You’re almost there", 17, TEXT, true));
-            addTop(next, text("Once the required checks pass, choose New port to select your game files. You can return to these settings whenever you need them.", 14, MUTED, false), 7);
-            pageHost.addView(next);
-        }
+
 
         loadConfig();
         refreshDoctor();
