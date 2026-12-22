@@ -74,14 +74,16 @@ public final class LibraryPanel {
 
         searchInput = new EditText(ctx);
         searchInput.setSingleLine(true);
-        searchInput.setTextSize(15);
+        searchInput.setTextSize(17);
         searchInput.setTextColor(TEXT);
         searchInput.setHintTextColor(MUTED);
         searchInput.setHint("Search games or package names");
+        searchInput.setContentDescription("Search your library by game title or package name");
+        searchInput.setMinHeight(dp(44));
         searchInput.setPadding(dp(14), dp(10), dp(14), dp(10));
         android.graphics.drawable.GradientDrawable searchBg = new android.graphics.drawable.GradientDrawable();
         searchBg.setColor(SURFACE);
-        searchBg.setCornerRadius(dp(14));
+        searchBg.setCornerRadius(dp(10));
         searchBg.setStroke(dp(1), 0x22000000);
         searchInput.setBackground(searchBg);
         root.addView(searchInput, lp(0, 4, 0, 12));
@@ -92,6 +94,7 @@ public final class LibraryPanel {
         });
 
         summary = text("", 13, MUTED, false);
+        summary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         root.addView(summary, lp(0, 0, 0, 12));
 
         list = new LinearLayout(ctx);
@@ -149,7 +152,7 @@ public final class LibraryPanel {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(8), dp(28), dp(8), dp(8));
         box.addView(text("No matching games", 17, TEXT, true));
-        box.addView(text("Try another title or package name.", 14, MUTED, false));
+        box.addView(text("Try another title or package name.", 15, MUTED, false));
         return box;
     }
 
@@ -172,9 +175,10 @@ public final class LibraryPanel {
         card.setPadding(dp(16), dp(14), dp(16), dp(14));
         android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
         surface.setColor(SURFACE);
-        surface.setCornerRadius(dp(16));
+        surface.setCornerRadius(dp(10));
         surface.setStroke(dp(1), 0x22000000);
         card.setBackground(surface);
+        card.setClipToOutline(true);
 
         LinearLayout head = new LinearLayout(ctx);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -182,13 +186,16 @@ public final class LibraryPanel {
         ImageView icon = new ImageView(ctx);
         icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
         icon.setImageDrawable(loadIcon(g));
+        icon.setContentDescription(g.title + " app icon");
         head.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView name = text(g.title, 17, TEXT, true);
         LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0, -2, 1);
         nameLp.leftMargin = dp(12);
         head.addView(name, nameLp);
-        head.addView(chip(g.installed ? "Installed" : (g.saved ? "Saved" : "Missing"),
-                g.installed ? GREEN : (g.saved ? BLUE : RED)));
+        TextView status = chip(g.installed ? "Installed" : (g.saved ? "Saved" : "Missing"),
+                g.installed ? GREEN : (g.saved ? BLUE : RED));
+        status.setContentDescription("Game status: " + (g.installed ? "Installed" : (g.saved ? "Saved" : "Missing")));
+        head.addView(status);
         card.addView(head);
 
         String detail = (g.versionName.isEmpty() ? "" : "Version " + g.versionName + " · ") + formatSize(g.sizeBytes);
@@ -286,12 +293,17 @@ public final class LibraryPanel {
 
     private TextView chip(String s, int color) {
         TextView t = text(s, 12, color, true);
-        t.setPadding(dp(8), dp(3), dp(8), dp(3));
+        t.setPadding(dp(8), dp(4), dp(8), dp(4));
+        t.setBackground(new android.graphics.drawable.GradientDrawable() {{
+            setColor(Color.argb(22, Color.red(color), Color.green(color), Color.blue(color)));
+            setCornerRadius(dp(8));
+        }});
         return t;
     }
 
     private Button action(String label, int color, View.OnClickListener l) {
         Button b = button(label, Color.TRANSPARENT, color);
+        b.setContentDescription(label);
         b.setOnClickListener(l);
         return b;
     }
@@ -301,7 +313,19 @@ public final class LibraryPanel {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextColor(fg);
-        b.setBackgroundColor(bg);
+        b.setTextSize(17);
+        b.setMinHeight(dp(44));
+        b.setMinWidth(dp(44));
+        b.setPadding(dp(10), dp(8), dp(10), dp(8));
+        b.setAllCaps(false);
+        b.setStateListAnimator(null);
+        if (bg == Color.TRANSPARENT) b.setBackgroundColor(Color.TRANSPARENT);
+        else {
+            android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+            shape.setColor(bg);
+            shape.setCornerRadius(dp(10));
+            b.setBackground(shape);
+        }
         return b;
     }
 
