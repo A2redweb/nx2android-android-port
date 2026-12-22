@@ -766,14 +766,29 @@ def download_catalog_driver(asset_id):
             except OSError: pass
 
 
+def profile_vulkan_driver(info):
+    profile_id = str(info.get('profile') or '')
+    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', profile_id): return ''
+    path = REPO / 'nxnative' / 'dm' / 'games' / profile_id / 'android.tsv'
+    try:
+        for line in path.read_text(encoding='utf-8', errors='replace').splitlines():
+            if not line or line.lstrip().startswith('#'): continue
+            fields = line.split('\t', 1)
+            if len(fields) == 2 and fields[0].strip() == 'vulkan_driver':
+                return fields[1].strip().lower()
+    except OSError:
+        pass
+    return ''
+
+
 def auto_driver_for_game(info):
     if not isinstance(info, dict):
         return {'driver': '', 'reason': 'No game profile data; use Android system Vulkan.'}
     device = device_graphics_info()
-    android = info.get('android') if isinstance(info.get('android'), dict) else {}
+    profile_driver = profile_vulkan_driver(info)
     configured = str(cfg().get('turnip') or '').strip()
     installed = Path(configured).is_file() if configured else False
-    if android.get('vulkan_driver') == 'turnip':
+    if profile_driver == 'turnip':
         return {'driver': '', 'reason': 'The game profile requests Turnip. The porter will use the saved Turnip default if installed.'}
     title_id = str(info.get('title_id') or '').upper()
     if title_id == '010051F0207B2000' and device.get('family') == 'Adreno 7xx':
