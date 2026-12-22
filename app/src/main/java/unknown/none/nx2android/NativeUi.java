@@ -138,12 +138,7 @@ final class NativeUi {
         GREEN = dark ? Color.rgb(48, 209, 88) : Color.rgb(36, 138, 61);
         RED = dark ? Color.rgb(255, 105, 97) : Color.rgb(215, 0, 21);
         ORANGE = dark ? Color.rgb(255, 159, 10) : Color.rgb(200, 90, 0);
-        if ("purple".equals(accentName)) BLUE = Color.rgb(175, 82, 222);
-        else if ("pink".equals(accentName)) BLUE = Color.rgb(255, 55, 95);
-        else if ("green".equals(accentName)) BLUE = Color.rgb(48, 209, 88);
-        else if ("orange".equals(accentName)) BLUE = Color.rgb(255, 149, 0);
-        else if ("teal".equals(accentName)) BLUE = Color.rgb(90, 200, 250);
-        else BLUE = Color.rgb(0, 122, 255);
+        BLUE = dark ? Color.rgb(10, 132, 255) : Color.rgb(0, 122, 255);
         CORAL = BLUE;
     }
 
@@ -205,7 +200,7 @@ final class NativeUi {
         if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell = new LinearLayout(activity);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setPadding(dp(20), dp(8), dp(20), dp(0));
+        shell.setPadding(dp(16), dp(8), dp(16), dp(0));
         shellView = shell;
         root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
@@ -286,8 +281,7 @@ final class NativeUi {
         nav.setElevation(0f);
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
         addNav("library", "Library");
-        addNav("setup", "Setup");
-        addNav("port", "New port");
+        addNav("port", "Port");
         addNav("activity", "Builds");
         addNav("drivers", "Drivers");
         addNav("device", "Devices");
@@ -1788,7 +1782,7 @@ final class NativeUi {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(16), dp(8), dp(16), dp(18));
-        float sheetRadius = dp(22);
+        float sheetRadius = dp(13);
         GradientDrawable sheet = new GradientDrawable();
         sheet.setColor(BG);
         sheet.setCornerRadii(new float[]{sheetRadius, sheetRadius, sheetRadius, sheetRadius, 0, 0, 0, 0});
@@ -1847,12 +1841,6 @@ final class NativeUi {
             themeMode = value; savePreference("theme", value); applyAppearance();
             dialog.dismiss(); showSettings();
         });
-        addItem(g, rowText("Accent colour", "Changes the highlight colour used for selected controls and interface accents."));
-        addAccentRow(g, accentName, value -> {
-            accentName = value; savePreference("accent", value); applyAppearance();
-            dialog.dismiss(); showSettings();
-        });
-
         g = sectionGroup(body, "Interface");
         addSwitch(g, "Compact layout", "Reduces spacing so more content fits on screen. Applies to newly opened screens.", compactMode, value -> {
             compactMode = value; savePreference("compact", value);
@@ -2034,7 +2022,7 @@ final class NativeUi {
         body.addView(label, labelLp);
         LinearLayout group = new LinearLayout(activity);
         group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(round(SURFACE, 14, 0, 0));
+        group.setBackground(round(SURFACE, 10, 0, 0));
         body.addView(group, new LinearLayout.LayoutParams(-1, -2));
         return group;
     }
@@ -2223,15 +2211,15 @@ final class NativeUi {
     private LinearLayout card() {
         LinearLayout v = new LinearLayout(activity);
         v.setOrientation(LinearLayout.VERTICAL);
-        int inset = compactMode ? 15 : 18;
-        v.setPadding(dp(inset), dp(compactMode ? 15 : 17), dp(inset), dp(compactMode ? 15 : 17));
+        int inset = compactMode ? 12 : 16;
+        v.setPadding(dp(inset), dp(compactMode ? 12 : 16), dp(inset), dp(compactMode ? 12 : 16));
         // Content cards use a quiet, opaque system surface. Liquid Glass belongs
         // only to the floating navigation dock, never to the content layer.
-        v.setBackground(round(SURFACE, 18, isDarkPalette() ? 0xFF38383A : 0xFFE5E5EA, 1));
+        v.setBackground(round(SURFACE, 10, 0, 0));
         v.setElevation(0f);
         v.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(12);
+        lp.bottomMargin = dp(16);
         v.setLayoutParams(lp);
         return v;
     }
@@ -2301,19 +2289,32 @@ final class NativeUi {
     }
     private TextView text(String value, int size, int color, boolean bold) {
         TextView v = new TextView(activity);
-        v.setText(value); v.setTextSize(size); v.setTextColor(color);
+        v.setText(value); v.setTextSize(normalizedTextSize(size)); v.setTextColor(color);
         v.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         v.setIncludeFontPadding(false);
         v.setLineSpacing(dp(2), 1f);
         return v;
     }
+    private float normalizedTextSize(int size) {
+        if (size <= 11) return 11f;
+        if (size <= 12) return 12f;
+        if (size <= 14) return 13f;
+        if (size <= 15) return 15f;
+        if (size <= 16) return 16f;
+        if (size <= 18) return 17f;
+        if (size <= 21) return 20f;
+        if (size <= 24) return 22f;
+        if (size <= 30) return 28f;
+        return 34f;
+    }
+
     private EditText field(String hint) {
         EditText e = new EditText(activity);
         e.setSingleLine(true); e.setTextColor(TEXT); e.setHintTextColor(MUTED);
         e.setHint(hint); e.setPadding(dp(14), dp(12), dp(14), dp(12));
-        e.setTextSize(16);
-        e.setMinHeight(dp(50));
-        e.setBackground(round(SURFACE_2, 12, isDarkPalette() ? 0xFF3A3A3C : 0xFFE1E1E6, 1));
+        e.setTextSize(17);
+        e.setMinHeight(dp(44));
+        e.setBackground(round(SURFACE_2, 10, 0, 0));
         e.setSelectAllOnFocus(false);
         return e;
     }
@@ -2346,25 +2347,25 @@ final class NativeUi {
     }
     private Button primary(String label) {
         Button b = new Button(activity);
-        b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        b.setTextColor(Color.WHITE); b.setPadding(dp(17), dp(10), dp(17), dp(10));
-        b.setMinHeight(dp(50)); b.setElevation(0f); b.setStateListAnimator(null);
-        addButtonFeedback(b, CORAL, 13);
+        b.setText(label); b.setAllCaps(false); b.setTextSize(17); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setTextColor(Color.WHITE); b.setPadding(dp(16), dp(8), dp(16), dp(8));
+        b.setMinHeight(dp(44)); b.setElevation(0f); b.setStateListAnimator(null);
+        addButtonFeedback(b, CORAL, 10);
         return b;
     }
     private Button pill(String label, boolean primary) {
         Button b = new Button(activity);
-        b.setText(label); b.setAllCaps(false); b.setTextSize(15); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(48));
+        b.setText(label); b.setAllCaps(false); b.setTextSize(17); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(12), dp(8), dp(12), dp(8)); b.setMinHeight(dp(44));
         b.setElevation(0f); b.setStateListAnimator(null);
-        addButtonFeedback(b, primary ? CORAL : tint(BLUE, 0x24), 13);
+        addButtonFeedback(b, primary ? CORAL : tint(BLUE, 0x24), 10);
         return b;
     }
     private Button destructive(String label) {
         int red = isDarkPalette() ? 0xFFFF453A : 0xFFFF3B30;
         Button b = pill(label, false);
         b.setTextColor(red);
-        addButtonFeedback(b, tint(red, 0x24), 13);
+        addButtonFeedback(b, tint(red, 0x24), 10);
         return b;
     }
     private void setBusy(View view, boolean busy) {
