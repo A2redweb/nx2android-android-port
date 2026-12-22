@@ -520,6 +520,16 @@ final class NativeUi {
         Button browseOutput = pill("Choose export folder", false);
         addAction(files, browseOutput, "Choose where completed APKs should be stored.", 7);
         browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
+        Button validateKeys = pill("Validate required game key", false);
+        addAction(files, validateKeys, "Checks for the exact key entry reported missing by the porter. Key values are never displayed or uploaded.", 8);
+        validateKeys.setOnClickListener(v -> {
+            saveConfig();
+            get("/api/keys/check", result -> {
+                String message = result.optString("message", "Key check returned no details.");
+                toast(message);
+                if (setupDetails != null) setupDetails.setText(message);
+            });
+        });
         Button save = primary("Save file locations");
         addAction(files, save, "Saves both paths for future ports.", 10);
         save.setOnClickListener(v -> saveConfig());
