@@ -757,6 +757,7 @@ final class NativeUi {
         go.setOnClickListener(v -> startPort());
         pageHost.addView(action);
         restoreDraft();
+        applyGameDriverProfile();
         loadDriverManager();
     }
 
