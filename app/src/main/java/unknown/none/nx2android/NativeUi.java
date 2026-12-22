@@ -1164,7 +1164,8 @@ final class NativeUi {
         buildFiles = text("Files processed: —", 12, MUTED, true);
         buildFiles.setVisibility(View.GONE);
         addTop(progress, buildFiles, 4);
-        buildPercent = text("—", 12, BLUE, true);
+        buildPercent = text("—", 13, BLUE, true);
+        buildPercent.setContentDescription("Build completion percentage");
         addTop(progress, buildPercent, 4);
         buildProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         buildProgress.setMax(1000);
@@ -1406,7 +1407,10 @@ final class NativeUi {
 
     private void loadDriverManager() {
         if (installedDriverSpinner == null || catalogDriverSpinner == null) return;
-        if (driverStatus != null) driverStatus.setText("Checking installed libraries and the online catalogue…");
+        if (driverStatus != null) {
+            driverStatus.setText("Checking installed libraries and the online catalogue…");
+            driverStatus.setTextColor(MUTED);
+        }
         get("/api/drivers", installed -> {
             JSONArray rows = installed.optJSONArray("drivers");
             java.util.ArrayList<String> labels = new java.util.ArrayList<>();
@@ -1434,9 +1438,15 @@ final class NativeUi {
                 boolean hasTurnip = !installed.optString("turnip_path", "").isEmpty();
                 if (supported && !hasTurnip && !autoDriverInstallStarted) {
                     autoDriverInstallStarted = true;
-                    if (driverStatus != null) driverStatus.setText("Installing the recommended compatible driver and verifying its checksum…");
+                    if (driverStatus != null) {
+                        driverStatus.setText("Installing the recommended compatible driver and verifying its checksum…");
+                        driverStatus.setTextColor(ORANGE);
+                    }
                     post("/api/drivers/auto-install", new JSONObject(), result -> {
-                        if (driverStatus != null) driverStatus.setText(result.optString("message", result.optString("error", "Automatic driver setup finished.")));
+                        if (driverStatus != null) {
+                            driverStatus.setText(result.optString("message", result.optString("error", "Automatic driver setup finished.")));
+                            driverStatus.setTextColor(result.optBoolean("ok") ? GREEN : RED);
+                        }
                         if (result.optBoolean("ok")) loadDriverManager();
                     });
                 }
@@ -1461,8 +1471,9 @@ final class NativeUi {
                         : device == null || "unknown".equals(device.optString("family")) ? "GPU support could not be confirmed. Auto keeps the system/profile driver unless a game rule matches."
                         : "This GPU is outside this catalogue's Adreno 6xx/7xx support. Keep Android system Vulkan.";
                 driverStatus.setText(catalog.optBoolean("ok")
-                        ? "Catalogue " + catalog.optString("release", "") + " · " + catalog.optString("source", "community source") + " · " + support + " " + compatibility
-                        : catalog.optString("error", "Driver catalogue unavailable. Installed and system drivers remain usable."));
+                        ? "Ready. Catalogue " + catalog.optString("release", "") + " · " + catalog.optString("source", "community source") + " · " + support + " " + compatibility
+                        : "Catalogue unavailable. " + catalog.optString("error", "Installed and system drivers remain usable."));
+                driverStatus.setTextColor(catalog.optBoolean("ok") ? GREEN : ORANGE);
             }
         });
     }
@@ -1500,13 +1511,22 @@ final class NativeUi {
         if (item == null) { toast("No downloadable driver is selected."); return; }
         try {
             JSONObject body = new JSONObject(); body.put("asset_id", item.getLong("id"));
-            if (driverStatus != null) driverStatus.setText("Downloading and verifying " + item.optString("name") + "…");
+            if (driverStatus != null) {
+                driverStatus.setText("Downloading and verifying " + item.optString("name") + "…");
+                driverStatus.setTextColor(ORANGE);
+            }
             post("/api/drivers/download", body, result -> {
                 if (result.optBoolean("ok")) {
-                    if (driverStatus != null) driverStatus.setText(result.optString("message", "Driver installed and verified."));
+                    if (driverStatus != null) {
+                        driverStatus.setText("Ready. " + result.optString("message", "Driver installed and verified."));
+                        driverStatus.setTextColor(GREEN);
+                    }
                     if (driverModeSpinner != null) driverModeSpinner.setSelection(2);
                     loadDriverManager();
-                } else if (driverStatus != null) driverStatus.setText(result.optString("error", "Driver download failed."));
+                } else if (driverStatus != null) {
+                    driverStatus.setText("Couldn't install driver. " + result.optString("error", "Check your connection and try again."));
+                    driverStatus.setTextColor(RED);
+                }
             });
         } catch (Exception e) { toast("Could not start driver download: " + e.getMessage()); }
     }
@@ -1827,15 +1847,20 @@ final class NativeUi {
         }
         if (buildStage == null) return;
         String kind = r.optString("kind", "");
-        if (currentTaskCard != null) currentTaskCard.setVisibility(running ? View.VISIBLE : View.GONE);
+        if (currentTaskCard != null) currentTaskCard.setVisibility(running || !kind.isEmpty() ? View.VISIBLE : View.GONE);
         if (!running) {
             int code = r.optInt("code", 0);
-            buildStage.setText(kind.isEmpty() ? "No recent task" : (code == 0 ? "Task completed" : "Task failed · exit code " + code));
+            buildStage.setText(kind.isEmpty() ? "No recent task" : (code == 0
+                    ? "Task completed" : "Build failed. Review the log below for the cause and next step."));
             buildStage.setTextColor(kind.isEmpty() ? MUTED : (code == 0 ? GREEN : RED));
+            buildStage.setContentDescription(kind.isEmpty() ? "No recent task"
+                    : code == 0 ? "Task completed successfully" : "Build failed. Review build output for diagnostics and next steps.");
             if (buildElapsed != null) buildElapsed.setText(elapsedLabel(startedAt));
             if (buildPercent != null) {
                 buildPercent.setText(kind.isEmpty() ? "—" : (code == 0 ? "Complete" : "Failed"));
                 buildPercent.setTextColor(kind.isEmpty() ? MUTED : (code == 0 ? GREEN : RED));
+                buildPercent.setContentDescription(kind.isEmpty() ? "No build progress available"
+                        : code == 0 ? "Build complete" : "Build failed");
             }
             if (buildProgress != null) buildProgress.setProgress(code == 0 ? 1000 : 0);
             if (appearanceRefreshPending) {
@@ -1846,13 +1871,18 @@ final class NativeUi {
         }
         if (buildElapsed != null) buildElapsed.setText(elapsedLabel(startedAt));
         buildStage.setText(r.optString("stage", "Working…"));
+        buildStage.setContentDescription("Current build stage: " + r.optString("stage", "Working"));
         buildStage.setTextColor(TEXT);
         if (buildPercent != null) {
             buildPercent.setTextColor(BLUE);
-            if (r.isNull("frac")) buildPercent.setText("Working…");
+            if (r.isNull("frac")) {
+                buildPercent.setText("Working…");
+                buildPercent.setContentDescription("Build progress is being calculated");
+            }
             else {
                 int pct = (int)(r.optDouble("frac") * 100);
                 buildPercent.setText(pct + "%");
+                buildPercent.setContentDescription("Build " + pct + " percent complete");
                 if (buildProgress != null) buildProgress.setProgress(pct * 10);
             }
         }
