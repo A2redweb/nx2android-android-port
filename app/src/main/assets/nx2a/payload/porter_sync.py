@@ -16,7 +16,11 @@ def missing(root=None):
     return [f for f in REQUIRED if not (root / f).is_file()]
 
 
-def complete(): return not missing()
+def complete():
+    # A failed in-place patch may have changed some files before finding an
+    # upstream anchor mismatch. Never run that tree again: force a clean
+    # download and patch attempt on a disposable extraction.
+    return not missing() and not (REPO / '.nx2a_patch_failed').exists()
 
 
 def state():
@@ -85,7 +89,16 @@ def patch():
     out = (r.stdout + r.stderr).strip()
     try: STATUS.write_text(out + f'\nexit {r.returncode}\n')
     except OSError: pass
-    return r.returncode == 0, out
+    if r.returncode == 0:
+        try: (REPO / '.nx2a_patch_failed').unlink()
+        except OSError: pass
+        return True, out
+    # apply_patches.py applies edits incrementally. If a later required patch
+    # fails, quarantine the whole checkout so no build can use a half-patched
+    # porter. sync() will replace it from a fresh archive on the next attempt.
+    try: (REPO / '.nx2a_patch_failed').write_text(out[-12000:] + '\\n')
+    except OSError: pass
+    return False, out
 
 
 def _install(sha, log, must_patch):
