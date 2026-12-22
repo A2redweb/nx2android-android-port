@@ -167,7 +167,8 @@ public class ProotService extends Service {
             String installedSetup = "";
             if (mark.isFile()) {
                 try (BufferedReader markerReader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(mark), StandardCharsets.UTF_8))) {
-                    installedSetup = markerReader.readLine() == null ? "" : installedSetup;
+                    String markerLine = markerReader.readLine();
+                    installedSetup = markerLine == null ? "" : markerLine;
                 } catch (IOException ignored) { }
             }
             if (!String.valueOf(setupVersion).equals(installedSetup.trim())) {
