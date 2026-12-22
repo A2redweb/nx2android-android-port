@@ -523,7 +523,7 @@ public class ProotService extends Service {
         env.put("NX2A_DEVICE_GPU", detectGpuRenderer());
         env.put("NX2A_DEVICE_ABI", Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "");
         env.put("NX2A_ANDROID_API", String.valueOf(Build.VERSION.SDK_INT));
-        log("Starting the GUI (the first start also fetches the porter, up to a minute)...");
+        log("Starting the local porter service (the first start also fetches the porter, up to a minute)...");
         final Process p = proot("exec /root/venv/bin/python /nx2a/launcher.py", env).start();
         server = p;
         new Thread(() -> {
