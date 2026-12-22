@@ -85,6 +85,8 @@ final class NativeUi {
     private boolean showTechnicalBuildLog = false;
     private String apkPath = "", dataPath = "", dataPackage = "";
     private int lastCompletedLogSeq = -1;
+    private boolean taskRunning = false;
+    private boolean appearanceRefreshPending = false;
 
     NativeUi(MainActivity activity) {
         this.activity = activity;
@@ -144,7 +146,14 @@ final class NativeUi {
         Window w = activity.getWindow();
         w.setStatusBarColor(BG); w.setNavigationBarColor(BG);
         w.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        showPage(page);
+        if (taskRunning) {
+            // Rebuilding the active Builds page also restarts its polling requests.
+            // Defer the visual refresh until the porter has finished.
+            appearanceRefreshPending = true;
+        } else {
+            showPage(page);
+            appearanceRefreshPending = false;
+        }
         updateNav();
     }
 
@@ -516,29 +525,6 @@ final class NativeUi {
         Button browseOutput = pill("Choose export folder", false);
         addAction(files, browseOutput, "Choose where completed APKs should be stored.", 7);
         browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
-        Button validateKeys = pill("Validate required game key", false);
-        addAction(files, validateKeys, "Checks for the exact key entry reported missing by the porter. Key values are never displayed or uploaded.", 8);
-        validateKeys.setOnClickListener(v -> {
-            String selected = keys == null ? "" : keys.getText().toString().trim();
-            if (selected.isEmpty()) {
-                toast("Choose your prod.keys file first.");
-                return;
-            }
-            JSONObject request = new JSONObject();
-            try { request.put("key", "keys"); request.put("value", selected); }
-            catch (Exception ignored) { }
-            post("/api/config", request, saved -> {
-                if (!saved.optBoolean("ok", false)) {
-                    toast(saved.optString("msg", "Could not save the prod.keys location."));
-                    return;
-                }
-                get("/api/keys/check", result -> {
-                    String message = result.optString("message", "Key check returned no details.");
-                    toast(message);
-                    if (setupDetails != null) setupDetails.setText(message);
-                });
-            });
-        });
         Button save = primary("Save file locations");
         addAction(files, save, "Saves both paths for future ports.", 10);
         save.setOnClickListener(v -> saveConfig());
@@ -1056,6 +1042,7 @@ final class NativeUi {
     private void submitPort(JSONObject options) {
         post("/api/port", options, result -> {
             if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
+            taskRunning = true;
             since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; showPage("activity"); toast("Port started");
         });
     }
@@ -1254,8 +1241,9 @@ final class NativeUi {
     }
 
     private void updateSummary(JSONObject r) {
-        if (buildStage == null) return;
         boolean running = r.optBoolean("running");
+        taskRunning = running;
+        if (buildStage == null) return;
         String kind = r.optString("kind", "");
         if (currentTaskCard != null) currentTaskCard.setVisibility(running ? View.VISIBLE : View.GONE);
         if (!running) {
@@ -1268,6 +1256,10 @@ final class NativeUi {
                 buildPercent.setTextColor(kind.isEmpty() ? MUTED : (code == 0 ? GREEN : RED));
             }
             if (buildProgress != null) buildProgress.setProgress(code == 0 ? 1000 : 0);
+            if (appearanceRefreshPending) {
+                appearanceRefreshPending = false;
+                if (root != null) root.post(() -> { if (!taskRunning) showPage(page); });
+            }
             return;
         }
         if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
