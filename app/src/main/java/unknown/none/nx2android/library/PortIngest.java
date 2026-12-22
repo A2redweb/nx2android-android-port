@@ -85,7 +85,11 @@ public final class PortIngest {
             if (packageName == null || packageName.trim().isEmpty()) packageName = pack == null ? "" : pack.packageName;
             if (packageName == null || packageName.trim().isEmpty()) { r.skipped++; return; }
             String sha = LibraryStore.sha256(apk);
-            long dataBytes = directorySize(dataDir);
+            // The data-pack manifest already records its byte count. Reading this
+            // tiny JSON file avoids walking thousands of RomFS files just to show
+            // the Library size during first-time discovery.
+            long dataBytes = dataPackBytes(dataDir);
+            if (dataBytes <= 0) dataBytes = directorySize(dataDir);
             if (manager.hasSha(sha)) {
                 manager.updateDataPackInfo(apk, dataDir, dataBytes);
                 manager.updateGameMetadata(apk, pack == null ? "" : pack.gameVersion,
@@ -120,6 +124,27 @@ public final class PortIngest {
         String stem = filename.substring(0, filename.length() - 4);
         File dir = new File(apk.getParentFile(), stem + "-data");
         return dir.isDirectory() && new File(dir, "nx2a-data.json").isFile() ? dir : null;
+    }
+
+    private long dataPackBytes(File dir) {
+        if (dir == null) return 0;
+        File marker = new File(dir, "nx2a-data.json");
+        if (!marker.isFile()) return 0;
+        try {
+            String json = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8);
+            String token = "\\\"bytes\\\"";
+            int key = json.indexOf(token);
+            if (key < 0) return 0;
+            int colon = json.indexOf(':', key + token.length());
+            if (colon < 0) return 0;
+            int start = colon + 1;
+            while (start < json.length() && Character.isWhitespace(json.charAt(start))) start++;
+            int end = start;
+            while (end < json.length() && Character.isDigit(json.charAt(end))) end++;
+            return end == start ? 0 : Long.parseLong(json.substring(start, end));
+        } catch (Exception ignored) {
+            return 0;
+        }
     }
 
     /** Count the actual data-pack footprint, excluding symlinks to avoid double counting or escapes. */
