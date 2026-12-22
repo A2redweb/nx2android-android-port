@@ -673,7 +673,7 @@ def driver_inventory():
             path = path.resolve()
             if path in seen or not path.is_file() or path.suffix.lower() != '.so': continue
             with path.open('rb') as stream: header = stream.read(20)
-            if len(header) < 20 or header[:4] != b'\\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183: continue
+            if len(header) < 20 or header[:4] != b'\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183: continue
             seen.add(path)
             drivers.append({'name': path.name, 'path': str(path), 'kind': 'turnip' if path.name == 'libvulkan_freedreno.so' else 'custom'})
         except OSError:
@@ -816,8 +816,8 @@ class H(BaseHTTPRequestHandler):
                 source = Path(norm_path(raw)).expanduser().resolve() if raw else None
                 staged_root = (GAMES / '_drivers').resolve()
                 if source and (source == staged_root or staged_root in source.parents):
-                    header = source.read_bytes()[:20]
-                    if len(header) < 20 or header[:4] != b'\\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183:
+                    with source.open('rb') as stream: header = stream.read(20)
+                    if len(header) < 20 or header[:4] != b'\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183:
                         raise ValueError('Selected driver is not an arm64 ELF library.')
                     staged = str(source)
                 else:
