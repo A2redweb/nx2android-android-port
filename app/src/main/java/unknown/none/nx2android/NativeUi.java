@@ -728,7 +728,7 @@ final class NativeUi {
         refreshDrivers.setOnClickListener(v -> loadDriverManager());
         setDriverDefault.setOnClickListener(v -> saveTurnipDefault());
         addTop(advancedBody, text("Download drivers", 13, TEXT, true), 12);
-        addTop(advancedBody, text("Verified Mesa Turnip builds for supported Adreno GPUs. The app checks the publisher's SHA-256 before installing.", 12, MUTED, false), 4);
+        addTop(advancedBody, text("Community Mesa Turnip builds for Adreno 6xx/7xx. Each archive is checked against GitHub's published SHA-256 before installation.", 12, MUTED, false), 4);
         catalogDriverSpinner = new Spinner(activity);
         addTop(advancedBody, catalogDriverSpinner, 5);
         Button downloadDriver = pill("Download selected driver", true);
@@ -1119,7 +1119,7 @@ final class NativeUi {
             if (driverStatus != null) {
                 String support = catalog.optString("support", "External Turnip support is limited to supported Adreno GPUs.");
                 driverStatus.setText(catalog.optBoolean("ok")
-                        ? "Catalogue " + catalog.optString("release", "") + " · " + support
+                        ? "Catalogue " + catalog.optString("release", "") + " · " + catalog.optString("source", "community source") + " · " + support
                         : catalog.optString("error", "Driver catalogue unavailable. Installed and system drivers remain usable."));
             }
         });
