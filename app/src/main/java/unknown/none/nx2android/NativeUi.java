@@ -1215,7 +1215,7 @@ final class NativeUi {
             options.put("vulkan_driver", driver);
             activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE).edit()
                     .putString(driverProfileKey() + ":mode", mode)
-                    .putString(driverProfileKey() + ":path", mode.equals("custom") ? driverPath : driver).apply();
+                    .putString(driverProfileKey() + ":path", mode.equals("custom") ? driverPath : mode.equals("turnip") ? driver : "").apply();
             if (portOutput != null && portOutput.getText().length() > 0) options.put("out", portOutput.getText().toString().trim());
             options.put("touch", touch.isChecked());
             options.put("fps60", fps60.isChecked());
