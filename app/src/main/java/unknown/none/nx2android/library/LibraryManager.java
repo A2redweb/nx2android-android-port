@@ -1,0 +1,183 @@
+package unknown.none.nx2android.library;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+
+/**
+ * The only entry point the UI and the port pipeline use. Validates, stores, and updates records.
+ * Saved and installed are separate facts: "installed" comes from the package manager at query time,
+ * never from a stored flag.
+ */
+public final class LibraryManager {
+    /** Answers whether Android currently has the package installed. Implemented by the Android layer. */
+    public interface InstallProbe {
+        boolean isInstalled(String packageName);
+    }
+
+    public static final class AddResult {
+        public final boolean added;
+        public final String gameId;
+        public final String message;
+        AddResult(boolean added, String gameId, String message) {
+            this.added = added; this.gameId = gameId; this.message = message;
+        }
+    }
+
+    public static final class GameView {
+        public final String gameId;
+        public final String title;
+        public final String packageName;
+        public final String versionName;
+        public final long sizeBytes;
+        public final boolean saved;      // APK present and intact
+        public final boolean installed;  // Android reports the package installed right now
+        public final boolean hasCover;
+        GameView(String gameId, String title, String packageName, String versionName,
+                 long sizeBytes, boolean saved, boolean installed, boolean hasCover) {
+            this.gameId = gameId; this.title = title; this.packageName = packageName;
+            this.versionName = versionName; this.sizeBytes = sizeBytes; this.saved = saved;
+            this.installed = installed; this.hasCover = hasCover;
+        }
+    }
+
+    private final LibraryStore store;
+    private final ArtworkManager artwork;
+    private final InstallProbe probe;
+
+    public LibraryManager(LibraryStore store, ArtworkManager artwork, InstallProbe probe) {
+        this.store = store;
+        this.artwork = artwork;
+        this.probe = probe;
+    }
+
+    /**
+     * Port pipeline hook. Runs only after a port has produced its APK. The original output is
+     * never touched, and a failure here never makes the port fail.
+     */
+    public AddResult addFromPortOutput(File apk, String gameId, String title, String packageName,
+                                       String versionName, String versionCode) {
+        if (!LibraryStore.isSafeId(gameId)) return new AddResult(false, gameId, "Invalid game id");
+        if (store.gameDir(gameId).exists()) return new AddResult(false, gameId, "Already in your library");
+        LibraryStore.StagedApk staged = null;
+        try {
+            staged = store.stage(apk);
+            Map<String, String> meta = new HashMap<>();
+            meta.put("title", title);
+            meta.put("package", packageName);
+            meta.put("versionName", versionName);
+            meta.put("versionCode", versionCode);
+            store.commit(staged, gameId, meta);
+        } catch (IOException | RuntimeException e) {
+            return new AddResult(false, gameId, "Not added: " + e.getMessage() + ". Your port output was kept.");
+        }
+        // Artwork is best-effort and never changes the result above.
+        if (artwork != null) artwork.ensure(gameId, title, packageName);
+        return new AddResult(true, gameId, "Saved to your library");
+    }
+
+    public List<GameView> list() {
+        List<GameView> out = new ArrayList<>();
+        for (String id : store.listGameIds()) {
+            try {
+                Properties p = store.readMeta(id);
+                String pkg = p.getProperty("package", "");
+                boolean saved = store.verify(id);
+                boolean installed = false;
+                if (!pkg.isEmpty() && probe != null) {
+                    try { installed = probe.isInstalled(pkg); } catch (RuntimeException ignored) { }
+                }
+                out.add(new GameView(id, p.getProperty("title", id), pkg, p.getProperty("versionName", ""),
+                        parseLong(p.getProperty("size")), saved, installed, artwork != null && artwork.hasCover(id)));
+            } catch (IOException e) {
+                // Skip an unreadable record rather than failing the whole collection.
+            }
+        }
+        return out;
+    }
+
+    /** Copy a verified APK out to dest. The copy is checked against the stored checksum. */
+    public void exportApk(String gameId, File dest) throws IOException {
+        if (!store.verify(gameId)) throw new IOException("Saved APK is missing or damaged; export refused");
+        if (dest == null) throw new IOException("Export destination is missing");
+        File parent = dest.getAbsoluteFile().getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) throw new IOException("Could not create export folder");
+        if (dest.exists()) throw new IOException("An export with that name already exists");
+        File tmp = new File(parent, dest.getName() + ".tmp-" + java.util.UUID.randomUUID());
+        boolean moved = false;
+        try {
+            try (InputStream in = new FileInputStream(store.gameApk(gameId));
+                 FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.getFD().sync();
+            }
+            String expected = store.readMeta(gameId).getProperty("sha256");
+            if (!LibraryStore.sha256(tmp).equals(expected)) throw new IOException("Exported copy failed checksum");
+            try {
+                java.nio.file.Files.move(tmp.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp.toPath(), dest.toPath());
+            }
+            moved = true;
+        } finally {
+            if (!moved) tmp.delete();
+        }
+    }
+
+    /** The saved APK file for a game, for handing to the installer. Null when it is not saved. */
+    public File savedApk(String gameId) {
+        try { return store.verify(gameId) ? store.gameApk(gameId) : null; }
+        catch (IOException e) { return null; }
+    }
+
+    /** Removes only the library's own files. Never uninstalls the game. */
+    public void remove(String gameId) {
+        store.deleteGame(gameId);
+    }
+
+    /** Reports records whose APK is missing or fails verification. Does not delete anything. */
+    public List<String> repairReport() {
+        List<String> problems = new ArrayList<>();
+        for (String id : store.listGameIds()) {
+            try {
+                if (!store.gameApk(id).isFile()) problems.add(id + ": APK file is missing");
+                else if (!store.verify(id)) problems.add(id + ": APK fails checksum");
+            } catch (IOException e) {
+                problems.add(id + ": could not be read");
+            }
+        }
+        return problems;
+    }
+
+    /** True when a saved game already has this APK checksum, so the same APK is never added twice. */
+    public boolean hasSha(String sha256) {
+        for (String id : store.listGameIds()) {
+            try {
+                Properties p = store.readMeta(id);
+                if (p != null && sha256.equals(p.getProperty("sha256")) && store.verify(id)) return true;
+            } catch (IOException e) {
+                // Unreadable record: treat as not matching.
+            }
+        }
+        return false;
+    }
+
+    /** Call at app start, before any port can commit. */
+    public void startup() {
+        store.recoverOnStart();
+    }
+
+    private static long parseLong(String s) {
+        try { return s == null ? 0 : Long.parseLong(s); } catch (NumberFormatException e) { return 0; }
+    }
+}
