@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
         content.addView(brandRow);
 
         TextView title = new TextView(this);
-        title.setText(firstRun ? "let’s get your\nbuild environment ready" : "starting nx2android");
+        title.setText(firstRun ? "let’s get nx2android\nready to build" : "starting nx2android");
         title.setTextColor(ink);
         title.setTextSize(firstRun ? 29 : 27);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
 
         TextView subtitle = new TextView(this);
         subtitle.setText(firstRun
-                ? "We’re preparing the Linux environment and installing Python and the tools needed to build Android ports. This only happens once."
+                ? "We’re preparing the Linux workspace, Android NDK, and phone-ready .NET tools. This one-time setup gets your build environment ready."
                 : "Loading your build environment and starting the local services.");
         subtitle.setTextColor(muted);
         subtitle.setTextSize(14);
@@ -229,10 +229,11 @@ public class MainActivity extends Activity {
 
         if (firstRun) {
             String[][] steps = {
-                    {"01", "Prepare the Linux environment"},
-                    {"02", "Install Python and packages"},
-                    {"03", "Configure Android build tools"},
-                    {"04", "Start the nx2android workspace"}
+                    {"01", "Prepare the Linux workspace"},
+                    {"02", "Install Python and system packages"},
+                    {"03", "Install the Android NDK"},
+                    {"04", "Install phone-ready .NET tools"},
+                    {"05", "Start the nx2android workspace"}
             };
             for (String[] step : steps) {
                 LinearLayout row = new LinearLayout(this);
@@ -266,7 +267,7 @@ public class MainActivity extends Activity {
         scroll.setFillViewport(false);
         scroll.setBackgroundColor(dark ? 0xFF1C1C1E : 0xFFFFFFFF);
         logView = new TextView(this);
-        logView.setTextColor(0xFF555968);
+        logView.setTextColor(dark ? 0xFFD1D1D6 : 0xFF555968);
         logView.setTextSize(11);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setPadding(14*p, 14*p, 14*p, 14*p);
