@@ -94,7 +94,7 @@ jobs:
           out="$RUNNER_TEMP/librarytest"
           rm -rf "$out"; mkdir -p "$out"
           javac -encoding UTF-8 -d "$out" \
-            $(find app/src/main/java/unknown/none/nx2android/library -name '*.java' -not -path '*/android/*' -not -path '*/ui/*') \
+            $(find app/src/main/java/unknown/none/nx2android/library -name '*.java' -not -path '*/android/*' -not -path '*/ui/*' -not -name 'SecureSteamGridDBKey.java' -not -name 'SteamGridDbArtworkProvider.java') \
             tests/java/library/*.java
           java -cp "$out" unknown.none.nx2android.library.LibraryStoreTest
           java -cp "$out" unknown.none.nx2android.library.LibraryManagerTest
