@@ -38,13 +38,17 @@ public final class LibraryManager {
         public final String packageName;
         public final String versionName;
         public final long sizeBytes;
+        public final long apkSizeBytes;
+        public final long dataSizeBytes;
         public final boolean saved;      // APK present and intact
         public final boolean installed;  // Android reports the package installed right now
         public final boolean hasCover;
         GameView(String gameId, String title, String packageName, String versionName,
-                 long sizeBytes, boolean saved, boolean installed, boolean hasCover) {
+                 long sizeBytes, long apkSizeBytes, long dataSizeBytes,
+                 boolean saved, boolean installed, boolean hasCover) {
             this.gameId = gameId; this.title = title; this.packageName = packageName;
-            this.versionName = versionName; this.sizeBytes = sizeBytes; this.saved = saved;
+            this.versionName = versionName; this.sizeBytes = sizeBytes;
+            this.apkSizeBytes = apkSizeBytes; this.dataSizeBytes = dataSizeBytes; this.saved = saved;
             this.installed = installed; this.hasCover = hasCover;
         }
     }
@@ -65,6 +69,11 @@ public final class LibraryManager {
      */
     public AddResult addFromPortOutput(File apk, String gameId, String title, String packageName,
                                        String versionName, String versionCode) {
+        return addFromPortOutput(apk, gameId, title, packageName, versionName, versionCode, null, 0);
+    }
+
+    public AddResult addFromPortOutput(File apk, String gameId, String title, String packageName,
+                                       String versionName, String versionCode, File dataDir, long dataBytes) {
         if (!LibraryStore.isSafeId(gameId)) return new AddResult(false, gameId, "Invalid game id");
         if (store.gameDir(gameId).exists()) return new AddResult(false, gameId, "Already in your library");
         LibraryStore.StagedApk staged = null;
@@ -75,6 +84,11 @@ public final class LibraryManager {
             meta.put("package", packageName);
             meta.put("versionName", versionName);
             meta.put("versionCode", versionCode);
+            meta.put("apkSize", Long.toString(staged.size));
+            long safeDataBytes = dataDir != null && dataDir.isDirectory() ? Math.max(0, dataBytes) : 0;
+            meta.put("dataSize", Long.toString(safeDataBytes));
+            meta.put("size", Long.toString(staged.size + safeDataBytes));
+            if (safeDataBytes > 0) meta.put("dataPath", dataDir.getAbsolutePath());
             store.commit(staged, gameId, meta);
         } catch (IOException | RuntimeException e) {
             return new AddResult(false, gameId, "Not added: " + e.getMessage() + ". Your port output was kept.");
@@ -95,8 +109,12 @@ public final class LibraryManager {
                 if (!pkg.isEmpty() && probe != null) {
                     try { installed = probe.isInstalled(pkg); } catch (RuntimeException ignored) { }
                 }
+                long apkBytes = parseLong(p.getProperty("apkSize", p.getProperty("size")));
+                long dataBytes = parseLong(p.getProperty("dataSize"));
+                long totalBytes = parseLong(p.getProperty("size"));
+                if (totalBytes < apkBytes + dataBytes) totalBytes = apkBytes + dataBytes;
                 out.add(new GameView(id, p.getProperty("title", id), pkg, p.getProperty("versionName", ""),
-                        parseLong(p.getProperty("size")), saved, installed, artwork != null && artwork.hasCover(id)));
+                        totalBytes, apkBytes, dataBytes, saved, installed, artwork != null && artwork.hasCover(id)));
             } catch (IOException e) {
                 // Skip an unreadable record rather than failing the whole collection.
             }
@@ -166,6 +184,29 @@ public final class LibraryManager {
             }
         }
         return problems;
+    }
+
+    /** Refresh the associated data-pack footprint when an APK is rediscovered in the output folder. */
+    public void updateDataPackInfo(File apk, File dataDir, long dataBytes) {
+        if (apk == null || !apk.isFile() || dataDir == null || !dataDir.isDirectory()) return;
+        try {
+            String sha = LibraryStore.sha256(apk);
+            for (String id : store.listGameIds()) {
+                Properties p = store.readMeta(id);
+                if (p == null || !sha.equals(p.getProperty("sha256"))) continue;
+                long apkBytes = parseLong(p.getProperty("apkSize", p.getProperty("size")));
+                long safeDataBytes = Math.max(0, dataBytes);
+                Map<String, String> updates = new HashMap<>();
+                updates.put("apkSize", Long.toString(apkBytes));
+                updates.put("dataSize", Long.toString(safeDataBytes));
+                updates.put("size", Long.toString(apkBytes + safeDataBytes));
+                updates.put("dataPath", dataDir.getAbsolutePath());
+                store.updateMeta(id, updates);
+                return;
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // A stale/missing data pack must never break Library discovery.
+        }
     }
 
     /** True when a saved game already has this APK checksum, so the same APK is never added twice. */
