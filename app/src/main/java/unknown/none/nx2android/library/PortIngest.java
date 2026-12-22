@@ -57,7 +57,7 @@ public final class PortIngest {
         if (kids == null) return;
         for (File f : kids) {
             if (f.isDirectory() && depth < MAX_DEPTH) walk(f, depth + 1, r);
-            else if (f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) ingestOne(f, r, null, null, null);
+            else if (f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) ingestOne(f, r, null, null);
         }
     }
 
