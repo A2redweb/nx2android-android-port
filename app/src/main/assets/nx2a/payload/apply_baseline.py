@@ -111,7 +111,7 @@ def apply(repo: Path, payload: Path):
         (datapack, "    rows = [f'# Written by nx2android\\'s porter for {profile.name} ({profile.id}); KEY=VALUE per line, read by the app at launch',", "code_patch_names = []", "data pack baseline and code patch attachment"),
         (datapack, "    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')\n", "man['update_baseline']", "data pack baseline manifest"),
         (pipeline, "        fresh = lambda v: (ex / v / 'ExeFS/main').exists() and (ex / v / 'RomFS' / g.get('romfs_marker')).exists()", "update-baseline' / 'extents.json'", "base extraction freshness"),
-        (pipeline, "        man = datapack.build(dst, profile=self.ap, version=self.pkg_ver, display=self.display, patched=self.patched, romfs=self.game / 'RomFS', shaders=self.dmsv,", "baseline_kwargs =", "pipeline baseline arguments"),
+        (pipeline, "        man = datapack.build(dst,", "baseline_kwargs =", "pipeline baseline arguments"),
         (pipeline, "                             progress=lambda what: PROG.set(step=f'linking {what}'))", "**baseline_kwargs", "pipeline baseline build integration"),
     )
     for path, anchor, marker, label in checks:
@@ -202,14 +202,14 @@ def apply(repo: Path, payload: Path):
          "        fresh = lambda v: (ex / v / 'ExeFS/main').exists() and (ex / v / 'RomFS' / g.get('romfs_marker')).exists() and (picks[v][1] is not None or (ex / v / 'update-baseline' / 'extents.json').is_file())",
          "update-baseline' / 'extents.json'", "base extraction freshness")
     edit(pipeline,
-         "        man = datapack.build(dst, profile=self.ap, version=self.pkg_ver, display=self.display, patched=self.patched, romfs=self.game / 'RomFS', shaders=self.dmsv,",
+         "        man = datapack.build(dst,",
          "        code_patches = [Path(p) for p in self.env.get('DM_PATCHES_EXTRA', '').split(os.pathsep) if p and Path(p).is_file()]\n"
          "        baseline_dir = self.base / 'update-baseline'\n"
          "        baseline_kwargs = ({'update_baseline': baseline_dir, 'baseline_romfs': self.base / 'RomFS'}\n"
          "                           if (baseline_dir / 'extents.json').is_file() else {})\n"
          "        if not baseline_kwargs:\n"
          "            say('[RED] this data pack has no compatible base RomFS baseline; future original-dump-free updates are unavailable for this game/layout')\n"
-         "        man = datapack.build(dst, profile=self.ap, version=self.pkg_ver, display=self.display, patched=self.patched, romfs=self.game / 'RomFS', shaders=self.dmsv,",
+         "        man = datapack.build(dst,",
          "baseline_kwargs =", "pipeline baseline arguments")
     edit(pipeline,
          "                             progress=lambda what: PROG.set(step=f'linking {what}'))",
