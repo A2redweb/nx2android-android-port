@@ -672,14 +672,14 @@ def driver_inventory():
         try:
             path = path.resolve()
             if path in seen or not path.is_file() or path.suffix.lower() != '.so': continue
-            header = path.read_bytes()[:20]
+            with path.open('rb') as stream: header = stream.read(20)
             if len(header) < 20 or header[:4] != b'\\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183: continue
             seen.add(path)
             drivers.append({'name': path.name, 'path': str(path), 'kind': 'turnip' if path.name == 'libvulkan_freedreno.so' else 'custom'})
         except OSError:
             continue
     drivers.sort(key=lambda item: (item['kind'] != 'turnip', item['name'].lower(), item['path']))
-    turnip = configured if configured and Path(configured).is_file() else next((d['path'] for d in drivers if d['kind'] == 'turnip'), '')
+    turnip = next((d['path'] for d in drivers if d['path'] == configured), next((d['path'] for d in drivers if d['kind'] == 'turnip'), ''))
     return {'drivers': drivers, 'turnip_path': turnip, 'turnip_available': bool(turnip),
             'system': {'name': 'Android system Vulkan', 'available': True}}
 
