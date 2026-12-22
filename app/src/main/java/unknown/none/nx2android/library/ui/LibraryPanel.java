@@ -180,7 +180,7 @@ public final class LibraryPanel {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         ImageView icon = new ImageView(ctx);
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
         icon.setImageDrawable(loadIcon(g));
         head.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView name = text(g.title, 17, TEXT, true);
@@ -260,6 +260,11 @@ public final class LibraryPanel {
 
     private Drawable loadIcon(LibraryManager.GameView game) {
         try {
+            if (game.hasCover) {
+                File cover = manager.artworkFile(game.gameId);
+                android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(cover.getAbsolutePath());
+                if (bitmap != null) return new android.graphics.drawable.BitmapDrawable(ctx.getResources(), bitmap);
+            }
             if (game.installed) return ctx.getPackageManager().getApplicationIcon(game.packageName);
             File apk = manager.apkForDisplay(game.gameId);
             if (apk != null) {
