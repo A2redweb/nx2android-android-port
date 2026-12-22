@@ -226,7 +226,7 @@ final class NativeUi {
         addNav("port", "New port");
         addNav("activity", "Builds");
         addNav("device", "Devices");
-        showPage("home");
+        showPage(setupComplete ? "home" : "setup");
         refreshHome();
         startPolling();
         showStartupAnimation();
@@ -373,7 +373,8 @@ final class NativeUi {
         if (navIndicator != null) navIndicator.setBackground(round(tint(BLUE, 0x22), 16, 0, 0));
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout item = (LinearLayout) nav.getChildAt(i);
-            item.setVisibility(View.VISIBLE);
+            boolean isSetup = "setup".equals(item.getTag());
+            item.setVisibility(isSetup && setupComplete && !"setup".equals(page) ? View.GONE : View.VISIBLE);
             boolean selected = page.equals(item.getTag());
             NavIcon glyph = (NavIcon) item.getChildAt(0);
             TextView caption = (TextView) item.getChildAt(1);
@@ -488,9 +489,9 @@ final class NativeUi {
         status.addView(text("Build environment", 17, TEXT, true));
         healthText = text("Checking your setup…", 13, MUTED, false);
         addTop(status, healthText, 7);
-        setupEntry = pill(setupComplete ? "Review setup" : "Finish setup", false);
+        setupEntry = pill("Finish setup", false);
         addTop(status, setupEntry, 13);
-        setupEntry.setVisibility(View.VISIBLE);
+        setupEntry.setVisibility(setupComplete ? View.GONE : View.VISIBLE);
         setupEntry.setOnClickListener(v -> showPage("setup"));
         pageHost.addView(status);
 
@@ -892,10 +893,8 @@ final class NativeUi {
                 savePreference("setup_complete", complete);
                 updateNav();
             }
-            if (setupEntry != null) {
-                setupEntry.setVisibility(View.VISIBLE);
-                setupEntry.setText(complete ? "Review setup" : "Finish setup");
-            }
+            if (setupEntry != null) setupEntry.setVisibility(complete ? View.GONE : View.VISIBLE);
+            if (complete && "setup".equals(page)) showPage("home");
             String state = complete ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
             String summary = good + " of " + checks.length() + " checks passing";
             if (healthText != null) healthText.setText(state + "\n" + summary);
