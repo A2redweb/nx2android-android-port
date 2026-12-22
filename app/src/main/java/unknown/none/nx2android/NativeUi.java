@@ -46,7 +46,7 @@ import java.util.concurrent.Executors;
  * no web content is rendered in the user interface.
  */
 final class NativeUi {
-    private int BG, SURFACE, SURFACE_2, TEXT, MUTED, BLUE, CORAL, GREEN;
+    private int BG, SURFACE, SURFACE_2, TEXT, MUTED, BLUE, CORAL, GREEN, RED, ORANGE;
     private String themeMode = "system", accentName = "blue";
     private boolean compactMode = false, reduceMotion = false, hapticsEnabled = true;
     private android.content.SharedPreferences preferences;
@@ -106,6 +106,8 @@ final class NativeUi {
         TEXT = dark ? Color.rgb(245, 245, 247) : Color.rgb(29, 29, 31);
         MUTED = dark ? Color.rgb(161, 161, 166) : Color.rgb(110, 110, 115);
         GREEN = dark ? Color.rgb(48, 209, 88) : Color.rgb(36, 138, 61);
+        RED = dark ? Color.rgb(255, 105, 97) : Color.rgb(215, 0, 21);
+        ORANGE = dark ? Color.rgb(255, 159, 10) : Color.rgb(200, 90, 0);
         if ("purple".equals(accentName)) BLUE = Color.rgb(175, 82, 222);
         else if ("pink".equals(accentName)) BLUE = Color.rgb(255, 55, 95);
         else if ("green".equals(accentName)) BLUE = Color.rgb(48, 209, 88);
@@ -805,6 +807,8 @@ final class NativeUi {
         addTop(progress, buildPercent, 4);
         buildProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         buildProgress.setMax(1000);
+        buildProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
+        buildProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SURFACE_2));
         addTop(progress, buildProgress, 8);
         Button cancel = pill("Cancel task", false);
         addAction(progress, cancel, "Stops the active task. Completed output files are left untouched.", 12);
@@ -816,6 +820,11 @@ final class NativeUi {
         logs.addView(text("Build output", 17, TEXT, true));
         buildLog = text(lastBuildPrettyOutput.isEmpty() ? "Build steps will appear here when a task starts." : (showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput), 13, MUTED, false);
         buildLog.setTextIsSelectable(true);
+        buildLog.setTextSize(12);
+        buildLog.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL));
+        buildLog.setLineSpacing(dp(3), 1f);
+        buildLog.setPadding(dp(12), dp(12), dp(12), dp(12));
+        buildLog.setBackground(round(SURFACE_2, 12, 0, 0));
         addTop(logs, buildLog, 10);
         LinearLayout logActions = new LinearLayout(activity);
         logActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -1252,14 +1261,20 @@ final class NativeUi {
         if (!running) {
             int code = r.optInt("code", 0);
             buildStage.setText(kind.isEmpty() ? "No recent task" : (code == 0 ? "Task completed" : "Task failed · exit code " + code));
+            buildStage.setTextColor(kind.isEmpty() ? MUTED : (code == 0 ? GREEN : RED));
             if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
-            if (buildPercent != null) buildPercent.setText(code == 0 ? "Complete" : "Failed");
+            if (buildPercent != null) {
+                buildPercent.setText(kind.isEmpty() ? "—" : (code == 0 ? "Complete" : "Failed"));
+                buildPercent.setTextColor(kind.isEmpty() ? MUTED : (code == 0 ? GREEN : RED));
+            }
             if (buildProgress != null) buildProgress.setProgress(code == 0 ? 1000 : 0);
             return;
         }
         if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
         buildStage.setText(r.optString("stage", "Working…"));
+        buildStage.setTextColor(TEXT);
         if (buildPercent != null) {
+            buildPercent.setTextColor(BLUE);
             if (r.isNull("frac")) buildPercent.setText("Working…");
             else {
                 int pct = (int)(r.optDouble("frac") * 100);
