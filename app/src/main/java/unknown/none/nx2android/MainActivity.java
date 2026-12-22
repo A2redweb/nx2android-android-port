@@ -99,15 +99,31 @@ public class MainActivity extends Activity {
      * First-install onboarding. Once the Python environment marker exists, later
      * launches use a compact startup screen instead of replaying first-run setup.
      */
+    private boolean setupMarkerIsCurrent(File marker) {
+        if (!marker.isFile()) return false;
+        try (BufferedReader markerReader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(marker), java.nio.charset.StandardCharsets.UTF_8))) {
+            String installed = markerReader.readLine();
+            StringBuilder payload = new StringBuilder();
+            try (BufferedReader payloadReader = new BufferedReader(new InputStreamReader(getAssets().open("nx2a/payload/payload.json"), java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = payloadReader.readLine()) != null) payload.append(line);
+            }
+            int current = new org.json.JSONObject(payload.toString()).optInt("setup", 1);
+            return installed != null && installed.trim().equals(String.valueOf(current));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private View createStartupScreen() {
         File marker = new File(new File(new File(getFilesDir(), "ubuntu"), "root"), ".nx2a_setup");
-        boolean firstRun = !marker.isFile();
+        boolean firstRun = !setupMarkerIsCurrent(marker);
         float density = getResources().getDisplayMetrics().density;
         int p = (int) (density + 0.5f);
         boolean dark = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-        int bg = dark ? 0xFF0E0E10 : 0xFFF5F6FA, ink = dark ? 0xFFF5F5F7 : 0xFF20212A, muted = dark ? 0xFFA1A1A6 : 0xFF747887;
-        int accent = 0xFF625BEE;
+        int bg = dark ? 0xFF000000 : 0xFFF2F2F7, ink = dark ? 0xFFF5F5F7 : 0xFF1C1C1E, muted = dark ? 0xFFA1A1A6 : 0xFF6E6E73;
+        int accent = 0xFF007AFF;
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(bg);
 
@@ -130,9 +146,9 @@ public class MainActivity extends Activity {
         mark.setTextSize(21);
         mark.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         mark.setGravity(Gravity.CENTER);
-        GradientDrawable markBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF8178FF, accent});
-        markBg.setCornerRadius(18*p);
+        GradientDrawable markBg = new GradientDrawable();
+        markBg.setColor(accent);
+        markBg.setCornerRadius(17*p);
         mark.setBackground(markBg);
         brandRow.addView(mark, new LinearLayout.LayoutParams(54*p, 54*p));
         TextView brand = new TextView(this);
@@ -174,8 +190,8 @@ public class MainActivity extends Activity {
         panel.setPadding(20*p, 20*p, 20*p, 20*p);
         GradientDrawable panelBg = new GradientDrawable();
         panelBg.setColor(dark ? 0xFF1C1C1E : 0xFFFFFFFF);
-        panelBg.setCornerRadius(23*p);
-        panelBg.setStroke(1*p, dark ? 0xFF38383A : 0xFFE7E8EF);
+        panelBg.setCornerRadius(20*p);
+        panelBg.setStroke(1*p, dark ? 0xFF38383A : 0xFFE5E5EA);
         panel.setBackground(panelBg);
         panel.setElevation(2*p);
         content.addView(panel, new LinearLayout.LayoutParams(-1, -2));
@@ -279,6 +295,12 @@ public class MainActivity extends Activity {
         Button copy = new Button(this);
         copy.setText("Copy log");
         copy.setAllCaps(false);
+        copy.setTextColor(accent);
+        copy.setMinHeight(48*p);
+        GradientDrawable copyBg = new GradientDrawable();
+        copyBg.setColor(dark ? 0xFF2C2C2E : 0xFFE5E5EA);
+        copyBg.setCornerRadius(13*p);
+        copy.setBackground(copyBg);
         copy.setOnClickListener(v -> {
             ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
                     .setPrimaryClip(ClipData.newPlainText("nx2android log", ProotService.snapshot()));
@@ -287,6 +309,12 @@ public class MainActivity extends Activity {
         Button retry = new Button(this);
         retry.setText(firstRun ? "Retry setup" : "Retry startup");
         retry.setAllCaps(false);
+        retry.setTextColor(0xFFFFFFFF);
+        retry.setMinHeight(48*p);
+        GradientDrawable retryBg = new GradientDrawable();
+        retryBg.setColor(accent);
+        retryBg.setCornerRadius(13*p);
+        retry.setBackground(retryBg);
         retry.setOnClickListener(v -> {
             Intent i = new Intent(this, ProotService.class);
             stopService(i);
@@ -358,6 +386,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        h.removeCallbacksAndMessages(null);
         if (nativeUi != null) nativeUi.destroy();
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener);
         Shizuku.removeBinderReceivedListener(shizukuBinderListener);
