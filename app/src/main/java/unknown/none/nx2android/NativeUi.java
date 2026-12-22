@@ -386,45 +386,108 @@ final class NativeUi {
         item.setTag(id);
     }
 
+    /**
+     * Original nx2android navigation artwork.
+     *
+     * These are purpose-drawn Android icons, not copied Apple SF Symbols.
+     * Each uses the same 24dp grid, 1.8dp rounded stroke, and optical balance.
+     */
     private final class NavIcon extends View {
         private final String kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean selected;
-        NavIcon(String kind) { super(activity); this.kind = kind; }
-        @Override public void setSelected(boolean value) { super.setSelected(value); selected = value; invalidate(); }
+
+        NavIcon(String kind) {
+            super(activity);
+            this.kind = kind;
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override public void setSelected(boolean value) {
+            super.setSelected(value);
+            selected = value;
+            invalidate();
+        }
+
+        private void line(Canvas c, float x1, float y1, float x2, float y2) {
+            c.drawLine(x1, y1, x2, y2, paint);
+        }
+
+        private void path(Canvas c, float... points) {
+            Path p = new Path();
+            p.moveTo(points[0], points[1]);
+            for (int i = 2; i < points.length; i += 2) p.lineTo(points[i], points[i + 1]);
+            c.drawPath(p, paint);
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float scale = activity.getResources().getDisplayMetrics().density;
+            float density = activity.getResources().getDisplayMetrics().density;
             canvas.save();
-            canvas.translate((getWidth() - 24f * scale) / 2f, (getHeight() - 24f * scale) / 2f);
-            canvas.scale(scale, scale);
+            canvas.translate((getWidth() - 24f * density) / 2f,
+                    (getHeight() - 24f * density) / 2f);
+            canvas.scale(density, density);
+
             paint.setColor(selected ? BLUE : MUTED);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.8f);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
-            Path p = new Path();
-            if ("setup".equals(kind)) {
-                canvas.drawCircle(12, 12, 3.2f, paint);
-                canvas.drawCircle(12, 12, 8.2f, paint);
-                for (int i = 0; i < 8; i++) {
-                    double a = Math.PI * i / 4;
-                    float x1 = 12 + (float)Math.cos(a) * 9.3f, y1 = 12 + (float)Math.sin(a) * 9.3f;
-                    float x2 = 12 + (float)Math.cos(a) * 11f, y2 = 12 + (float)Math.sin(a) * 11f;
-                    canvas.drawLine(x1, y1, x2, y2, paint);
-                }
-            } else if ("port".equals(kind)) {
-                canvas.drawRoundRect(3.5f, 3.5f, 20.5f, 20.5f, 5, 5, paint);
-                canvas.drawLine(12, 7.5f, 12, 16.5f, paint);
-                canvas.drawLine(7.5f, 12, 16.5f, 12, paint);
-            } else if ("activity".equals(kind)) {
-                canvas.drawCircle(12, 12, 9, paint);
-                canvas.drawLine(12, 6.5f, 12, 12, paint);
-                canvas.drawLine(12, 12, 16, 14.5f, paint);
-            } else {
-                canvas.drawRoundRect(4, 2.5f, 20, 21.5f, 3, 3, paint);
-                canvas.drawLine(9, 5.5f, 15, 5.5f, paint);
-                canvas.drawCircle(12, 18.5f, .7f, paint);
+
+            switch (kind) {
+                case "library":
+                    // Two open pages with a quiet center spine.
+                    path(canvas, 12, 6.2f, 10.2f, 4.8f, 7.2f, 4.1f, 4, 4.5f,
+                            4, 18.1f, 7.2f, 17.7f, 10.2f, 18.4f, 12, 19.8f);
+                    path(canvas, 12, 6.2f, 13.8f, 4.8f, 16.8f, 4.1f, 20, 4.5f,
+                            20, 18.1f, 16.8f, 17.7f, 13.8f, 18.4f, 12, 19.8f);
+                    line(canvas, 12, 6.2f, 12, 19.8f);
+                    break;
+
+                case "port":
+                    // A source tile feeding a clean forward transfer arrow.
+                    canvas.drawRoundRect(3.5f, 5, 14.5f, 19, 2.8f, 2.8f, paint);
+                    line(canvas, 7, 9, 11, 9);
+                    line(canvas, 7, 12, 11, 12);
+                    line(canvas, 11, 15, 20, 15);
+                    line(canvas, 16.5f, 11.5f, 20, 15);
+                    line(canvas, 16.5f, 18.5f, 20, 15);
+                    break;
+
+                case "activity":
+                    // Build activity as a compact rising progress trace.
+                    path(canvas, 3.5f, 18.5f, 3.5f, 14.5f, 8, 14.5f,
+                            10.2f, 9.5f, 13.2f, 16, 16, 11.8f, 20.5f, 11.8f);
+                    line(canvas, 3.5f, 20.5f, 20.5f, 20.5f);
+                    break;
+
+                case "drivers":
+                    // Chip body and four aligned connector pairs.
+                    canvas.drawRoundRect(6.5f, 6.5f, 17.5f, 17.5f, 2.5f, 2.5f, paint);
+                    canvas.drawRoundRect(9.2f, 9.2f, 14.8f, 14.8f, 1.2f, 1.2f, paint);
+                    for (int i = 0; i < 4; i++) {
+                        float p = 8.5f + i * 2.3f;
+                        line(canvas, p, 3.5f, p, 6.5f);
+                        line(canvas, p, 17.5f, p, 20.5f);
+                        line(canvas, 3.5f, p, 6.5f, p);
+                        line(canvas, 17.5f, p, 20.5f, p);
+                    }
+                    break;
+
+                case "device":
+                    // A phone silhouette with a distinct home indicator.
+                    canvas.drawRoundRect(6.5f, 2.8f, 17.5f, 21.2f, 2.5f, 2.5f, paint);
+                    line(canvas, 10, 5.6f, 14, 5.6f);
+                    line(canvas, 10, 18.4f, 14, 18.4f);
+                    break;
+
+                default:
+                    // A restrained generic document mark for any future tab.
+                    canvas.drawRoundRect(5, 3, 19, 21, 2.2f, 2.2f, paint);
+                    line(canvas, 8.5f, 8, 15.5f, 8);
+                    line(canvas, 8.5f, 12, 15.5f, 12);
+                    line(canvas, 8.5f, 16, 13.5f, 16);
+                    break;
             }
             canvas.restore();
         }
