@@ -1118,8 +1118,13 @@ final class NativeUi {
             catalogDriverSpinner.setAdapter(adapter);
             if (driverStatus != null) {
                 String support = catalog.optString("support", "External Turnip support is limited to supported Adreno GPUs.");
+                JSONObject device = catalog.optJSONObject("device");
+                boolean supportedGpu = device != null && device.optBoolean("turnip_supported", false);
+                String compatibility = supportedGpu ? "This GPU is in the supported Adreno range."
+                        : device == null || "unknown".equals(device.optString("family")) ? "GPU support could not be confirmed. Auto keeps the system/profile driver unless a game rule matches."
+                        : "This GPU is outside this catalogue's Adreno 6xx/7xx support. Keep Android system Vulkan.";
                 driverStatus.setText(catalog.optBoolean("ok")
-                        ? "Catalogue " + catalog.optString("release", "") + " · " + catalog.optString("source", "community source") + " · " + support
+                        ? "Catalogue " + catalog.optString("release", "") + " · " + catalog.optString("source", "community source") + " · " + support + " " + compatibility
                         : catalog.optString("error", "Driver catalogue unavailable. Installed and system drivers remain usable."));
             }
         });
