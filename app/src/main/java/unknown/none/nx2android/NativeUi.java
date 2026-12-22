@@ -105,6 +105,7 @@ final class NativeUi {
     private boolean appearanceRefreshPending = false;
     private boolean currentJobProducedApk = false;
     private String activePortOutputDir = "";
+    private String activePortInputDir = "";
     private unknown.none.nx2android.library.LibraryManager libraryManager;
     private unknown.none.nx2android.library.PortIngest libraryIngest;
     private unknown.none.nx2android.library.ui.LibraryPanel libraryPanel;
@@ -1032,12 +1033,15 @@ final class NativeUi {
         final String fallbackTitle = apk == null ? "" : apk.getName().replaceFirst("(?i)\\.apk$", "");
         final java.io.File selectedOutput = activePortOutputDir == null || activePortOutputDir.trim().isEmpty()
                 ? panelOutputFallback() : new java.io.File(activePortOutputDir);
+        final java.io.File sourceDir = activePortInputDir == null || activePortInputDir.trim().isEmpty()
+                ? null : new java.io.File(activePortInputDir);
         get("/api/outputs", outputs -> {
             String configuredPath = outputs.optString("folder", "");
             final java.io.File configuredOutput = configuredPath.isEmpty() ? null : new java.io.File(configuredPath);
             io.execute(() -> {
                 unknown.none.nx2android.library.PortIngest.Report direct =
-                        apk != null ? libraryIngest.ingest(apk, fallbackTitle, packageName) : null;
+                        apk != null ? libraryIngest.ingest(apk, fallbackTitle, packageName, sourceDir) : null;
+                if (apk != null && sourceDir != null) libraryManager.updateSourcePath(apk, sourceDir);
                 unknown.none.nx2android.library.PortIngest.Report selected = libraryIngest.scan(selectedOutput);
                 unknown.none.nx2android.library.PortIngest.Report configured =
                         configuredOutput != null ? libraryIngest.scan(configuredOutput) : null;
@@ -1696,6 +1700,7 @@ final class NativeUi {
         post("/api/port", options, result -> {
             if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
             taskRunning = true;
+            activePortInputDir = options.optString("folder", "").trim();
             activePortOutputDir = options.optString("out", "").trim();
             if (activePortOutputDir.isEmpty()) activePortOutputDir = panelOutputFallback().getAbsolutePath();
             since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; apkPath = ""; dataPackage = ""; currentJobProducedApk = false; showPage("activity"); toast("Port started");
