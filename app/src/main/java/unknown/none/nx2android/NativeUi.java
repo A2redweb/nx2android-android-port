@@ -133,8 +133,8 @@ final class NativeUi {
         root.setBackgroundColor(BG);
         if (brandView != null) brandView.setTextColor(TEXT);
         if (settingsButton != null) {
-            settingsButton.setTextColor(TEXT);
-            settingsButton.setBackground(round(SURFACE_2, 12, isDarkPalette() ? 0 : 0xFFE2E2E7, 1));
+            settingsButton.setTextColor(BLUE);
+            settingsButton.setBackgroundColor(Color.TRANSPARENT);
         }
         if (pageTitle != null) pageTitle.setTextColor(TEXT);
         if (pageSubtitle != null) pageSubtitle.setTextColor(MUTED);
@@ -166,22 +166,22 @@ final class NativeUi {
         settingsButton = new Button(activity);
         settingsButton.setText("Settings");
         settingsButton.setAllCaps(false);
-        settingsButton.setTextSize(14);
+        settingsButton.setTextSize(15);
         settingsButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        settingsButton.setTextColor(TEXT);
-        settingsButton.setMinHeight(dp(42));
-        settingsButton.setPadding(dp(14), dp(7), dp(14), dp(7));
-        settingsButton.setBackground(round(SURFACE_2, 12, isDarkPalette() ? 0 : 0xFFE2E2E7, 1));
+        settingsButton.setTextColor(BLUE);
+        settingsButton.setMinHeight(dp(44));
+        settingsButton.setPadding(dp(10), dp(7), dp(4), dp(7));
+        settingsButton.setBackgroundColor(Color.TRANSPARENT);
         settingsButton.setStateListAnimator(null);
         settingsButton.setContentDescription("Open app settings and porting defaults");
         settingsButton.setOnClickListener(v -> showSettings());
         top.addView(settingsButton);
         shell.addView(top);
 
-        pageTitle = text(greeting(), 34, TEXT, true);
+        pageTitle = text("New port", 32, TEXT, true);
         pageTitle.setLetterSpacing(-.035f);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
-        titleLp.topMargin = dp(22);
+        titleLp.topMargin = dp(18);
         shell.addView(pageTitle, titleLp);
         pageSubtitle = text("Your games, ready for Android.", 14, MUTED, false);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
@@ -194,7 +194,7 @@ final class NativeUi {
         scroller.setVerticalScrollBarEnabled(false);
         pageHost = new LinearLayout(activity);
         pageHost.setOrientation(LinearLayout.VERTICAL);
-        pageHost.setPadding(0, dp(20), 0, dp(104));
+        pageHost.setPadding(0, dp(18), 0, dp(100));
         scroller.addView(pageHost);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1);
         scrollLp.topMargin = dp(2);
@@ -204,7 +204,7 @@ final class NativeUi {
         navContainer.setBackground(dockBackground());
         navContainer.setClipChildren(false);
         navContainer.setClipToPadding(false);
-        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(72), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         navLp.setMargins(dp(12), 0, dp(12), dp(8));
         root.addView(navContainer, navLp);
 
@@ -413,14 +413,8 @@ final class NativeUi {
                     navIndicator.setTranslationX(target);
                     navIndicatorInitialized = true;
                 } else {
-                    navIndicator.animate().translationX(target + (target >= navIndicator.getTranslationX() ? dp(3) : -dp(3)))
-                            .setDuration(330)
-                            .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f))
-                            .withEndAction(() -> {
-                                if (indicatorToken == navAnimationToken)
-                                    navIndicator.animate().translationX(target).setDuration(110)
-                                            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
-                            })
+                    navIndicator.animate().translationX(target).setDuration(190)
+                            .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f))
                             .start();
                 }
             });
@@ -432,7 +426,7 @@ final class NativeUi {
         final int transition = ++pageTransition;
         updateNav();
         pageHost.animate().cancel();
-        pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(10)).setDuration(reduceMotion ? 0 : 150).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).withEndAction(() -> {
+        pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(4)).setDuration(reduceMotion ? 0 : 110).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).withEndAction(() -> {
             if (root == null || transition != pageTransition) return;
             pageHost.removeAllViews();
             if ("setup".equals(id)) buildSetup();
@@ -440,9 +434,9 @@ final class NativeUi {
             else if ("device".equals(id)) buildDevice();
             else buildActivity();
             pageHost.setAlpha(0f);
-            pageHost.setTranslationY(reduceMotion ? 0 : dp(12));
-            pageHost.animate().alpha(1f).translationY(0).setDuration(reduceMotion ? 0 : 360)
-                    .setInterpolator(new android.view.animation.PathInterpolator(.18f,.78f,.22f,1f)).start();
+            pageHost.setTranslationY(reduceMotion ? 0 : dp(4));
+            pageHost.animate().alpha(1f).translationY(0).setDuration(reduceMotion ? 0 : 190)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.2f,.7f,.2f,1f)).start();
         }).start();
         if ("setup".equals(id)) {
             pageTitle.setText("Setup");
