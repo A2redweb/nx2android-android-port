@@ -132,7 +132,7 @@ public final class PortIngest {
         if (!marker.isFile()) return 0;
         try {
             String json = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8);
-            String token = "\\\"bytes\\\"";
+            String token = "\"bytes\"";
             int key = json.indexOf(token);
             if (key < 0) return 0;
             int colon = json.indexOf(':', key + token.length());
