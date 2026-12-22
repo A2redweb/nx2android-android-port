@@ -58,6 +58,10 @@ final class NativeUi {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newFixedThreadPool(3);
     private FrameLayout root;
+    private FrameLayout glassOverlay;
+    private LinearLayout shellView;
+    private ScrollView pageScroller;
+    private final java.util.List<GlassBinding> glassBindings = new java.util.ArrayList<>();
     private LinearLayout pageHost;
     private LinearLayout nav;
     private FrameLayout navContainer;
@@ -179,12 +183,23 @@ final class NativeUi {
         resolvePalette();
         root = new FrameLayout(activity);
         root.setBackgroundColor(BG);
+        glassOverlay = new FrameLayout(activity);
+        glassOverlay.setClickable(false);
+        glassOverlay.setFocusable(false);
+        glassOverlay.setClipChildren(false);
+        glassOverlay.setClipToPadding(false);
+        glassOverlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        // Glass surfaces are siblings of the sampled content, as required by the
+        // refraction renderer. The shell is drawn above them, keeping labels crisp.
+        root.addView(glassOverlay, new FrameLayout.LayoutParams(-1, -1));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateGlassPositions());
         Window window = activity.getWindow();
         window.setStatusBarColor(BG); window.setNavigationBarColor(BG);
         if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell = new LinearLayout(activity);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(20), dp(8), dp(20), dp(0));
+        shellView = shell;
         root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout top = new LinearLayout(activity);
@@ -218,6 +233,8 @@ final class NativeUi {
         shell.addView(pageSubtitle, subLp);
 
         ScrollView scroller = new ScrollView(activity);
+        pageScroller = scroller;
+        scroller.setOnScrollChangeListener((View v, int sx, int sy, int oldSx, int oldSy) -> updateGlassPositions());
         scroller.setFillViewport(false);
         scroller.setClipToPadding(false);
         scroller.setVerticalScrollBarEnabled(false);
@@ -466,6 +483,7 @@ final class NativeUi {
         pageHost.animate().cancel();
         pageHost.animate().alpha(0f).translationY(reduceMotion ? 0 : dp(4)).setDuration(reduceMotion ? 0 : 110).setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator()).withEndAction(() -> {
             if (root == null || transition != pageTransition) return;
+            clearGlassSurfaces();
             pageHost.removeAllViews();
             if ("setup".equals(id)) buildSetup();
             else if ("port".equals(id)) buildPort();
@@ -1891,22 +1909,85 @@ final class NativeUi {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(12);
         v.setLayoutParams(lp);
+        if (Build.VERSION.SDK_INT >= 33 && glassOverlay != null && shellView != null) {
+            LiquidGlassView glass = new LiquidGlassView(activity);
+            glass.bind(shellView);
+            configureCardGlass(glass);
+            glassOverlay.addView(glass, new FrameLayout.LayoutParams(0, 0));
+            glassBindings.add(new GlassBinding(v, glass));
+            v.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> updateGlassPositions());
+            glassOverlay.post(this::updateGlassPositions);
+        }
         return v;
     }
 
+    private static final class GlassBinding {
+        final View anchor;
+        final LiquidGlassView glass;
+        GlassBinding(View anchor, LiquidGlassView glass) {
+            this.anchor = anchor;
+            this.glass = glass;
+        }
+    }
+
+    /** Full refraction surface, hosted as a sibling of the sampled content. */
+    private void configureCardGlass(LiquidGlassView glass) {
+        glass.setCornerRadius(dp(18));
+        glass.setRefractionHeight(dp(34));
+        glass.setRefractionOffset(dp(76));
+        glass.setDispersion(.24f);
+        glass.setBlurRadius(.42f);
+        glass.setTintColorRed(1f);
+        glass.setTintColorGreen(1f);
+        glass.setTintColorBlue(1f);
+        glass.setTintAlpha(isDarkPalette() ? .045f : .035f);
+        glass.setClickable(false);
+        glass.setFocusable(false);
+        glass.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    private void updateGlassPositions() {
+        if (root == null || glassOverlay == null || glassBindings.isEmpty()) return;
+        int[] rootLocation = new int[2];
+        root.getLocationOnScreen(rootLocation);
+        for (GlassBinding binding : glassBindings) {
+            View anchor = binding.anchor;
+            LiquidGlassView glass = binding.glass;
+            if (anchor.getWidth() <= 0 || anchor.getHeight() <= 0 || !anchor.isShown()) {
+                glass.setVisibility(View.INVISIBLE);
+                continue;
+            }
+            int[] location = new int[2];
+            anchor.getLocationOnScreen(location);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) glass.getLayoutParams();
+            if (lp.width != anchor.getWidth() || lp.height != anchor.getHeight()) {
+                lp.width = anchor.getWidth();
+                lp.height = anchor.getHeight();
+                glass.setLayoutParams(lp);
+            }
+            glass.setX(location[0] - rootLocation[0]);
+            glass.setY(location[1] - rootLocation[1]);
+            glass.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void clearGlassSurfaces() {
+        if (glassOverlay == null) return;
+        for (GlassBinding binding : glassBindings) glassOverlay.removeView(binding.glass);
+        glassBindings.clear();
+    }
+
     /**
-     * A layered translucent material for content surfaces. The navigation dock uses
-     * LiquidGlassView for live refraction; these cards add the matching soft rim,
-     * upper specular wash and depth without placing a sampling view inside its own
-     * sampling source (which would create recursive capture artifacts).
+     * Translucent upper wash and rim let the live sibling refraction show through,
+     * while retaining enough contrast for text and controls.
      */
     private android.graphics.drawable.Drawable glassCardBackground() {
-        int top = isDarkPalette() ? 0xD936363A : 0xEFFFFFFF;
-        int bottom = isDarkPalette() ? 0xC51F1F23 : 0xDDE9EDF5;
+        int top = isDarkPalette() ? 0x7136363A : 0xA8FFFFFF;
+        int bottom = isDarkPalette() ? 0x501F1F23 : 0x80E9EDF5;
         GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{top, bottom});
         glass.setCornerRadius(dp(18));
-        glass.setStroke(dp(1), isDarkPalette() ? 0x45FFFFFF : 0xB8FFFFFF);
+        glass.setStroke(dp(1), isDarkPalette() ? 0x65FFFFFF : 0xD0FFFFFF);
         return glass;
     }
     private TextView text(String value, int size, int color, boolean bold) {
