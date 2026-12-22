@@ -108,6 +108,7 @@ final class NativeUi {
     private unknown.none.nx2android.library.LibraryManager libraryManager;
     private unknown.none.nx2android.library.PortIngest libraryIngest;
     private unknown.none.nx2android.library.ui.LibraryPanel libraryPanel;
+    private String pendingUpdateDataPath = ""; // NX2A_ORIGINAL_DUMP_FREE_UPDATE
     private double activeStartedAt = 0;
     private final Runnable elapsedTicker = new Runnable() {
         @Override public void run() {
@@ -1006,6 +1007,13 @@ final class NativeUi {
                         return new java.io.File(path);
                     }
                     @Override public void openPort() { showPage("port"); }
+                    @Override public void updateGame(unknown.none.nx2android.library.LibraryManager.GameView game) {
+                        if (game == null || game.dataPath == null || game.dataPath.trim().isEmpty()) {
+                            toast("This library entry has no associated data pack."); return;
+                        }
+                        pendingUpdateDataPath = game.dataPath;
+                        activity.pickNativePath("update_nsp", false);
+                    }
                 }, BG, SURFACE, TEXT, MUTED, BLUE, GREEN, RED);
         pageHost.addView(libraryPanel.view(), new LinearLayout.LayoutParams(-1, -2));
         final unknown.none.nx2android.library.ui.LibraryPanel panel = libraryPanel;
@@ -1050,6 +1058,21 @@ final class NativeUi {
                         libraryPanel.refresh(selectedOutput, configuredOutput);
                 });
             });
+        });
+    }
+
+    private void submitUpdate(String dataPack, String updateNsp) {
+        if (taskRunning) { toast("Wait for the current task to finish."); return; }
+        if (dataPack == null || dataPack.trim().isEmpty() || updateNsp == null || updateNsp.trim().isEmpty()) {
+            toast("Choose both a data pack and an update NSP."); return;
+        }
+        JSONObject body = new JSONObject();
+        try { body.put("data", dataPack); body.put("update", updateNsp); }
+        catch (Exception e) { toast("Could not prepare the update request: " + e.getMessage()); return; }
+        post("/api/update", body, result -> {
+            if (!result.optBoolean("started")) { toast(result.optString("error", "Could not start game update.")); return; }
+            taskRunning = true; since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = "";
+            currentJobProducedApk = false; showPage("activity"); toast("Game update started.");
         });
     }
 
@@ -1879,6 +1902,10 @@ final class NativeUi {
                 currentJobProducedApk = false;
                 if (code == 0 && "port".equals(r.optString("kind", "")))
                     saveCompletedPortToLibrary(apkPath, dataPackage);
+                if (code == 0 && "update".equals(r.optString("kind", ""))) {
+                    if (libraryPanel != null) libraryPanel.refresh(panelOutputFallback());
+                    appendPrettyBuildLine("Updated game data is ready in your Library.");
+                }
                 appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
                 if (code != 0) {
                     get("/api/lastlog", detail -> {

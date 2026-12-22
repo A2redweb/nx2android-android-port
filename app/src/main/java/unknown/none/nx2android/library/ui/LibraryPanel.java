@@ -38,6 +38,7 @@ public final class LibraryPanel {
     public interface Host {
         File outputDir();
         void openPort();
+        void updateGame(LibraryManager.GameView game); // NX2A_ORIGINAL_DUMP_FREE_UPDATE
     }
 
     private final int BG, SURFACE, TEXT, MUTED, BLUE, GREEN, RED;
@@ -224,6 +225,11 @@ public final class LibraryPanel {
         actions.setOrientation(LinearLayout.HORIZONTAL);
         if (g.installed) actions.addView(action("Launch", BLUE, v -> launch(g)));
         else if (g.saved) actions.addView(action("Install", BLUE, v -> install(g)));
+        if (g.saved && !g.dataPath.isEmpty()) {
+            File dataPack = new File(g.dataPath);
+            if (new File(dataPack, "baseline/extents.json").isFile())
+                actions.addView(action("Update", BLUE, v -> host.updateGame(g)));
+        }
         if (g.saved) {
             actions.addView(action("Export", MUTED, v -> export(g)));
         } else card.addView(text("Saved APK is missing or damaged. The installed game can still be launched.", 13, RED, false));

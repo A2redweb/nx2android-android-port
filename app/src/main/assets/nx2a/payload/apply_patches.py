@@ -887,4 +887,11 @@ patch('Android pipeline RomFS deduplication', 'porter/pipeline.py', 'NX2A_ANDROI
 """)
 ]);
 
+try:
+    from apply_baseline import apply as _apply_baseline
+    _apply_baseline(repo, Path(__file__).resolve().parent)
+except Exception as _baseline_error:
+    print(f'original-dump-free update baseline: FAILED ({_baseline_error})')
+    failed += 1
+
 sys.exit(1 if failed else 0)

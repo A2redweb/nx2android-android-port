@@ -40,6 +40,7 @@ public final class LibraryManager {
         public final long sizeBytes;
         public final long apkSizeBytes;
         public final long dataSizeBytes;
+        public final String dataPath; // NX2A_ORIGINAL_DUMP_FREE_UPDATE
         public final String sourcePath;
         public final String outputPath;
         public final String gameVersion;
@@ -48,11 +49,12 @@ public final class LibraryManager {
         public final boolean installed;  // Android reports the package installed right now
         public final boolean hasCover;
         GameView(String gameId, String title, String packageName, String versionName,
-                 long sizeBytes, long apkSizeBytes, long dataSizeBytes, String sourcePath, String outputPath,
+                 long sizeBytes, long apkSizeBytes, long dataSizeBytes, String dataPath, String sourcePath, String outputPath,
                  String gameVersion, String titleId, boolean saved, boolean installed, boolean hasCover) {
             this.gameId = gameId; this.title = title; this.packageName = packageName;
             this.versionName = versionName; this.sizeBytes = sizeBytes;
             this.apkSizeBytes = apkSizeBytes; this.dataSizeBytes = dataSizeBytes;
+            this.dataPath = dataPath == null ? "" : dataPath;
             this.sourcePath = sourcePath == null ? "" : sourcePath;
             this.outputPath = outputPath == null ? "" : outputPath;
             this.gameVersion = gameVersion == null ? "" : gameVersion;
@@ -139,8 +141,8 @@ public final class LibraryManager {
                 long totalBytes = parseLong(p.getProperty("size"));
                 if (totalBytes < apkBytes + dataBytes) totalBytes = apkBytes + dataBytes;
                 out.add(new GameView(id, p.getProperty("title", id), pkg, p.getProperty("versionName", ""),
-                        totalBytes, apkBytes, dataBytes, p.getProperty("sourcePath", ""),
-                        p.getProperty("outputPath", ""), p.getProperty("gameVersion", ""),
+                        totalBytes, apkBytes, dataBytes, p.getProperty("dataPath", ""),
+                        p.getProperty("sourcePath", ""), p.getProperty("outputPath", ""), p.getProperty("gameVersion", ""),
                         p.getProperty("titleId", ""), saved, installed, artwork != null && artwork.hasCover(id)));
             } catch (IOException e) {
                 // Skip an unreadable record rather than failing the whole collection.
