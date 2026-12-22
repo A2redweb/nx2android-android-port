@@ -841,7 +841,10 @@ patch('RomFS hard-link deduplication', 'nxnative/dm/tools/nx_extract/Program.cs'
                 try {
                     if (clonefile(cp, op, 0) == 0) { cloned++; continue; }
                 } catch (EntryPointNotFoundException) { } catch (DllNotFoundException) { }
-                if (hardlink(cp, op) == 0) { linked++; continue; }
+                if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() || OperatingSystem.IsMacOS()) {
+                    try { if (hardlink(cp, op) == 0) { linked++; continue; } }
+                    catch (EntryPointNotFoundException) { } catch (DllNotFoundException) { }
+                }
                 // Unsupported filesystem or cross-device path: safely write an independent copy.
 """),
 ("""        Console.WriteLine($"{dst}: {n} files {bytes / 1048576.0:F1} MB, {cloned} identical to the compare dir (cloned), {written / 1048576.0:F1} MB newly written");
