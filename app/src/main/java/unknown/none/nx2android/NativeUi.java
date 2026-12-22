@@ -78,7 +78,7 @@ final class NativeUi {
     private Button settingsButton;
     private final Runnable doctorPoll = this::refreshDoctor;
     private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput, defaultOutputPath;
-    private Spinner driverModeSpinner, installedDriverSpinner, catalogDriverSpinner;
+    private AppleMenuSpinner driverModeSpinner, installedDriverSpinner, catalogDriverSpinner;
     private TextView driverStatus, driverDeviceInfo;
     private JSONArray driverCatalogAssets = new JSONArray();
     private String driverProfileLoadedFor = "";
