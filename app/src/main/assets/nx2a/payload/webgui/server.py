@@ -713,7 +713,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/summary': return self.j({'running': not JOB['done'], 'kind': JOB['kind'], 'stage': JOB['stage'], 'frac': JOB['frac'], 'code': JOB['code'], 'failure': JOB.get('failure', ''), 'seq': JOB['seq'], 'started_at': JOB.get('started_at', 0)})
         if u.path == '/api/job':
             since = int(q.get('since', ['0'])[0])
-            return self.j({'lines': JOB['lines'][since:], 'next': len(JOB['lines']), 'done': JOB['done'], 'code': JOB['code']})
+            return self.j({'lines': JOB['lines'][since:], 'next': len(JOB['lines']), 'done': JOB['done'], 'code': JOB['code'], 'seq': JOB['seq']})
         if u.path == '/api/ls':
             p = Path(norm_path(q.get('path', ['/sdcard'])[0]))
             try:
