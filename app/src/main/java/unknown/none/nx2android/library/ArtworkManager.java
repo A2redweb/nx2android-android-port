@@ -11,7 +11,7 @@ import java.io.IOException;
 public final class ArtworkManager {
     /** Source of cover art. Implementations must verify the match before returning bytes. */
     public interface ArtworkProvider {
-        /** Return WebP bytes for a confident match, or null when nothing reliable is found. */
+        /** Return encoded image bytes for a confident match, or null when nothing reliable is found. */
         byte[] find(String title, String packageName) throws IOException;
     }
 
