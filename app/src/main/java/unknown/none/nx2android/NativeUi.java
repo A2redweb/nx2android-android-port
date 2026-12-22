@@ -476,21 +476,26 @@ final class NativeUi {
         TextView kicker = text("YOUR WORKSPACE", 11, BLUE, true);
         kicker.setLetterSpacing(.12f);
         hero.addView(kicker);
-        TextView headline = text("A better home\nfor your game ports.", 25, TEXT, true);
+        TextView headline = text("What would you like
+to build today?", 25, TEXT, true);
         headline.setLetterSpacing(-.035f);
         addTop(hero, headline, 9);
-        addTop(hero, text("Prepare your environment, choose a game, and let nx2android handle the build.", 14, MUTED, false), 8);
-        Button start = primary("Start a new port");
-        addAction(hero, start, "Choose a game folder and review its build options before creating an APK.", 17);
+        addTop(hero, text("Choose a game, review the options, and create an Android build. Your exports stay here when the task finishes.", 14, MUTED, false), 8);
+
+        Button start = primary("New port");
+        addAction(hero, start, "Choose your game files and configure a new build.", 14);
         start.setOnClickListener(v -> showPage("port"));
+        Button builds = pill("View builds and exports", false);
+        addAction(hero, builds, "Check progress, open logs, and install completed APKs.", 8);
+        builds.setOnClickListener(v -> showPage("activity"));
         pageHost.addView(hero);
 
         LinearLayout status = card();
         status.addView(text("Build environment", 17, TEXT, true));
-        healthText = text("Checking your setup…", 13, MUTED, false);
+        healthText = text("Checking required components…", 13, MUTED, false);
         addTop(status, healthText, 7);
         setupEntry = pill("Finish setup", false);
-        addTop(status, setupEntry, 13);
+        addTop(status, setupEntry, 12);
         setupEntry.setVisibility(setupComplete ? View.GONE : View.VISIBLE);
         setupEntry.setOnClickListener(v -> showPage("setup"));
         pageHost.addView(status);
@@ -500,15 +505,6 @@ final class NativeUi {
         outputText = text("Loading completed APKs…", 13, MUTED, false);
         addTop(outputs, outputText, 9);
         pageHost.addView(outputs);
-        LinearLayout quick = card();
-        quick.addView(text("Quick actions", 17, TEXT, true));
-        Button tools = pill("Prepare build tools", false);
-        addAction(quick, tools, "Checks and installs missing build dependencies before you start a port.", 10);
-        tools.setOnClickListener(v -> post("/api/tools", new JSONObject(), result -> {
-            if (result.optBoolean("started")) { toast("Preparing build tools"); showPage("activity"); }
-            else toast("A task is already running");
-        }));
-        pageHost.addView(quick);
     }
 
     private void buildSetup() {
