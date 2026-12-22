@@ -83,6 +83,7 @@ final class NativeUi {
     private String lastBuildPrettyOutput = "";
     private boolean showTechnicalBuildLog = false;
     private String apkPath = "", dataPath = "", dataPackage = "";
+    private int lastCompletedLogSeq = -1;
 
     NativeUi(MainActivity activity) {
         this.activity = activity;
@@ -1296,9 +1297,13 @@ final class NativeUi {
         if (lastBuildPrettyOutput.length() > 20000) lastBuildPrettyOutput = lastBuildPrettyOutput.substring(lastBuildPrettyOutput.length() - 14000);
         if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
         if (r.optBoolean("done")) {
-            int code = r.optInt("code", 0);
-            appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
-            if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
+            int seq = r.optInt("seq", -1);
+            if (seq != lastCompletedLogSeq) {
+                lastCompletedLogSeq = seq;
+                int code = r.optInt("code", 0);
+                appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
+                if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
+            }
         }
     }
 
