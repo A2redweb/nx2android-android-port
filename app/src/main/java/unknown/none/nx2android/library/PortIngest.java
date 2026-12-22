@@ -35,7 +35,7 @@ public final class PortIngest {
 
     /** Ingest one known completed APK without scanning unrelated output files. */
     public Report ingest(File apk) {
-        return ingest(apk, null, null);
+        return ingest(apk, null, null, null);
     }
 
     /**
@@ -44,9 +44,14 @@ public final class PortIngest {
      * though the APK itself is valid. The porter already knows the package name.
      */
     public Report ingest(File apk, String fallbackTitle, String fallbackPackage) {
+        return ingest(apk, fallbackTitle, fallbackPackage, null);
+    }
+
+    /** Ingest a completed port and remember the source folder for later update imports. */
+    public Report ingest(File apk, String fallbackTitle, String fallbackPackage, File sourceDir) {
         Report r = new Report();
         if (apk != null && apk.isFile() && apk.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk"))
-            ingestOne(apk, r, fallbackTitle, fallbackPackage);
+            ingestOne(apk, r, fallbackTitle, fallbackPackage, sourceDir);
         else r.skipped++;
         return r;
     }
@@ -56,15 +61,15 @@ public final class PortIngest {
         if (kids == null) return;
         for (File f : kids) {
             if (f.isDirectory() && depth < MAX_DEPTH) walk(f, depth + 1, r);
-            else if (f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) ingestOne(f, r);
+            else if (f.isFile() && f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) ingestOne(f, r, null, null, null);
         }
     }
 
     private void ingestOne(File apk, Report r) {
-        ingestOne(apk, r, null, null);
+        ingestOne(apk, r, null, null, null);
     }
 
-    private void ingestOne(File apk, Report r, String fallbackTitle, String fallbackPackage) {
+    private void ingestOne(File apk, Report r, String fallbackTitle, String fallbackPackage, File sourceDir) {
         try {
             ApkInfo info = reader.read(apk);
             ApkInfo pack = readDataPackInfo(apk);
@@ -75,8 +80,10 @@ public final class PortIngest {
             String sha = LibraryStore.sha256(apk);
             File dataDir = dataPackDir(apk);
             long dataBytes = directorySize(dataDir);
+            File actualSourceDir = sourceDir != null && sourceDir.isDirectory() ? sourceDir : inferSourceDir(apk);
             if (manager.hasSha(sha)) {
                 manager.updateDataPackInfo(apk, dataDir, dataBytes);
+                manager.updateSourcePath(apk, actualSourceDir);
                 r.alreadyPresent++;
                 return;
             }
@@ -90,12 +97,27 @@ public final class PortIngest {
                     : (pack == null || pack.versionName == null ? "" : pack.versionName);
             LibraryManager.AddResult res = manager.addFromPortOutput(apk, id, title, packageName,
                     versionName, info == null || info.versionCode == null ? "" : info.versionCode,
-                    dataDir, dataBytes);
+                    dataDir, dataBytes, actualSourceDir);
             if (res.added) r.added++; else r.skipped++;
         } catch (Exception e) {
             // Library ingestion is best-effort and must never fail a completed port.
             r.skipped++;
         }
+    }
+
+    /** Older ports often used the source folder as their output folder; detect that safely. */
+    private File inferSourceDir(File apk) {
+        File parent = apk == null ? null : apk.getParentFile();
+        if (parent == null || !parent.isDirectory()) return null;
+        File[] files = parent.listFiles();
+        if (files == null) return null;
+        for (File file : files) {
+            if (!file.isFile()) continue;
+            String name = file.getName().toLowerCase(java.util.Locale.ROOT);
+            if (name.endsWith(".nsp") || name.endsWith(".xci") || name.endsWith(".nsz") || name.endsWith(".xcz"))
+                return parent;
+        }
+        return null;
     }
 
     /** Return the sibling data pack only when its completion marker is present. */
