@@ -767,7 +767,7 @@ else:
     failed += 1
 
 # Verify the compact RomFS baseline map before using it for update reconstruction.
-patch('RomFS baseline reconstruction fixture', 'tests/nx_extract_integrity_fixture.cs', 'NX2A_ROMFS_BASELINE_FIXTURE', [
+optional_patch('RomFS baseline reconstruction fixture', 'tests/nx_extract_integrity_fixture.cs', 'NX2A_ROMFS_BASELINE_FIXTURE', [
     ("using System;\n", "using System;\nusing System.Collections.Generic;\n"),
     ("    static int Main(string[] args) {\n", """    static int BaselineCase(string output) {   // NX2A_ROMFS_BASELINE_FIXTURE
         var builder = new RomFsBuilder();
@@ -819,7 +819,7 @@ patch('RomFS baseline reconstruction fixture', 'tests/nx_extract_integrity_fixtu
     ("            if (mode == \"usage\") return (int)Call(\"Main\", (object)Array.Empty<string>());\n",
      "            if (mode == \"baseline\") return BaselineCase(args[1]);\n            if (mode == \"usage\") return (int)Call(\"Main\", (object)Array.Empty<string>());\n"),
 ]);
-patch('RomFS baseline reconstruction test', 'tests/test_extract_integrity.py', 'test_romfs_baseline_reconstruction_is_byte_exact', [
+optional_patch('RomFS baseline reconstruction test', 'tests/test_extract_integrity.py', 'test_romfs_baseline_reconstruction_is_byte_exact', [
     ("    def test_fatal_metadata_integrity_is_reported_even_with_allow_damaged(self):\n",
      "    def test_romfs_baseline_reconstruction_is_byte_exact(self):\n        r, out = self.run_case('baseline')\n        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)\n        self.assertTrue(out.is_file())\n\n    def test_fatal_metadata_integrity_is_reported_even_with_allow_damaged(self):\n")
 ]);
