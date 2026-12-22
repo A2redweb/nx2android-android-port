@@ -260,7 +260,8 @@ def start_job(argv, kind='', options=None):
             if kind in ('port', 'tools'):
                 job_log('Preparing ready-made .NET tools...'); tool_env = need_dotnet(job_log)   # the ready-made tools first: with them active the porter does not download the 1.5 GB .NET SDK
             if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
-            if not REPO.is_dir() or not (REPO / 'porter' / 'cli.py').is_file(): raise RuntimeError(f'porter directory is missing or incomplete: {REPO}. The build was not started.')
+            if kind != 'repair' and (not REPO.is_dir() or not (REPO / 'porter' / 'cli.py').is_file()):
+                raise RuntimeError(f'porter directory is missing or incomplete: {REPO}. The build was not started.')
             command_to_run = list(command)
             if kind == 'port':
                 if len(command_to_run) <= 4:
