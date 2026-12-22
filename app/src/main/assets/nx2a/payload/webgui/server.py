@@ -802,9 +802,23 @@ class H(BaseHTTPRequestHandler):
 
 
 def bootstrap_build_environment():
-    """Warm the validated porter and phone-ready .NET tools before the first build."""
-    if need_porter():
-        need_prebuilt()
+    """Install the Android NDK and phone-ready .NET tools automatically when missing."""
+    if job_active():
+        return
+    try:
+        tools_root = Path(os.environ.get('NX2A_TOOLS_DIR') or Path.home() / '.config/nx2android/toolchains')
+        ndk_ready = any((p / 'source.properties').is_file() for p in tools_root.glob('android-ndk-*'))
+        dotnet_ready = bool(prebuilt.active())
+        if not ndk_ready or not dotnet_ready:
+            print('First-launch toolchain setup: Android NDK and .NET tools are not both ready; starting installation.', flush=True)
+            started = start_job([sys.executable, str(HERE.parent / 'fast_tools.py')], 'tools')
+            if not started:
+                print('First-launch toolchain setup could not start because another task is active.', flush=True)
+            return
+        if need_porter():
+            need_prebuilt()
+    except Exception as e:
+        print('First-launch toolchain setup failed to start: ' + str(e), flush=True)
 
 
 if __name__ == '__main__':
