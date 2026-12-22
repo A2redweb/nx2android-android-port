@@ -73,7 +73,13 @@ public final class PortIngest {
             if (packageName == null || packageName.trim().isEmpty()) packageName = pack == null ? "" : pack.packageName;
             if (packageName == null || packageName.trim().isEmpty()) { r.skipped++; return; }
             String sha = LibraryStore.sha256(apk);
-            if (manager.hasSha(sha)) { r.alreadyPresent++; return; }
+            File dataDir = dataPackDir(apk);
+            long dataBytes = directorySize(dataDir);
+            if (manager.hasSha(sha)) {
+                manager.updateDataPackInfo(apk, dataDir, dataBytes);
+                r.alreadyPresent++;
+                return;
+            }
             String id = "g" + sha;
             String filename = apk.getName();
             String derivedTitle = filename.substring(0, filename.length() - 4);
@@ -83,12 +89,40 @@ public final class PortIngest {
             String versionName = info != null && info.versionName != null ? info.versionName
                     : (pack == null || pack.versionName == null ? "" : pack.versionName);
             LibraryManager.AddResult res = manager.addFromPortOutput(apk, id, title, packageName,
-                    versionName, info == null || info.versionCode == null ? "" : info.versionCode);
+                    versionName, info == null || info.versionCode == null ? "" : info.versionCode,
+                    dataDir, dataBytes);
             if (res.added) r.added++; else r.skipped++;
         } catch (Exception e) {
             // Library ingestion is best-effort and must never fail a completed port.
             r.skipped++;
         }
+    }
+
+    /** Return the sibling data pack only when its completion marker is present. */
+    private File dataPackDir(File apk) {
+        if (apk == null || apk.getParentFile() == null) return null;
+        String filename = apk.getName();
+        if (filename.length() <= 4) return null;
+        String stem = filename.substring(0, filename.length() - 4);
+        File dir = new File(apk.getParentFile(), stem + "-data");
+        return dir.isDirectory() && new File(dir, "nx2a-data.json").isFile() ? dir : null;
+    }
+
+    /** Count the actual data-pack footprint, excluding symlinks to avoid double counting or escapes. */
+    private long directorySize(File dir) {
+        if (dir == null || !dir.isDirectory()) return 0;
+        File[] children = dir.listFiles();
+        if (children == null) return 0;
+        long total = 0;
+        for (File child : children) {
+            try {
+                if (Files.isSymbolicLink(child.toPath())) continue;
+                long bytes = child.isDirectory() ? directorySize(child) : (child.isFile() ? child.length() : 0);
+                if (Long.MAX_VALUE - total < bytes) return Long.MAX_VALUE;
+                total += bytes;
+            } catch (RuntimeException ignored) { }
+        }
+        return total;
     }
 
     /**
@@ -100,7 +134,7 @@ public final class PortIngest {
             String filename = apk.getName();
             if (filename.length() <= 4) return null;
             String stem = filename.substring(0, filename.length() - 4);
-            File marker = new File(new File(apk.getParentFile(), stem + "-data"), "nx2a-data.json");
+            File marker = new File(dataPackDir(apk), "nx2a-data.json");
             if (!marker.isFile()) return null;
             String json = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8);
             String title = jsonString(json, "name");
