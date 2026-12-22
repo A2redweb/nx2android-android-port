@@ -755,6 +755,106 @@ final class NativeUi {
         applyGameDriverProfile();
     }
 
+    /** A compact, native-feeling menu instead of Android's default spinner popup. */
+    private final class AppleMenuSpinner extends Spinner {
+        private String menuTitle = "Choose an option";
+
+        AppleMenuSpinner(Activity context) { super(context); }
+
+        void setMenuTitle(String title) { menuTitle = title; }
+
+        @Override public boolean performClick() {
+            if (getAdapter() == null || getAdapter().getCount() == 0) return true;
+            Dialog dialog = new Dialog(activity);
+            LinearLayout panel = new LinearLayout(activity);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setPadding(dp(18), dp(16), dp(18), dp(14));
+            panel.setBackground(round(SURFACE, 22, isDarkPalette() ? 0xFF48484A : 0xFFE1E1E6, 1));
+
+            TextView heading = text(menuTitle, 18, TEXT, true);
+            panel.addView(heading, new LinearLayout.LayoutParams(-1, -2));
+            TextView hint = text("Select an option", 13, MUTED, false);
+            LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(-1, -2);
+            hintLp.topMargin = dp(4);
+            panel.addView(hint, hintLp);
+
+            View divider = new View(activity);
+            divider.setBackgroundColor(isDarkPalette() ? 0xFF3A3A3C : 0xFFE5E5EA);
+            LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(-1, dp(1));
+            dividerLp.topMargin = dp(13);
+            dividerLp.bottomMargin = dp(8);
+            panel.addView(divider, dividerLp);
+
+            ScrollView choicesScroll = new ScrollView(activity);
+            choicesScroll.setFillViewport(false);
+            choicesScroll.setVerticalScrollBarEnabled(false);
+            LinearLayout choices = new LinearLayout(activity);
+            choices.setOrientation(LinearLayout.VERTICAL);
+            int selected = getSelectedItemPosition();
+            for (int i = 0; i < getAdapter().getCount(); i++) {
+                final int index = i;
+                boolean active = i == selected;
+                LinearLayout row = new LinearLayout(activity);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(11), dp(12), dp(11));
+                row.setMinimumHeight(dp(48));
+                row.setBackground(round(active ? tint(BLUE, isDarkPalette() ? 0x35 : 0x18) : Color.TRANSPARENT, 12, 0, 0));
+
+                TextView label = text(String.valueOf(getAdapter().getItem(i)), 15, TEXT, active);
+                row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView checkmark = text(active ? "✓" : "", 17, BLUE, true);
+                checkmark.setGravity(Gravity.CENTER);
+                row.addView(checkmark, new LinearLayout.LayoutParams(dp(24), -2));
+                row.setClickable(true);
+                row.setFocusable(true);
+                row.setOnClickListener(v -> {
+                    setSelection(index);
+                    if (hapticsEnabled) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    dialog.dismiss();
+                });
+                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+                rowLp.bottomMargin = dp(3);
+                choices.addView(row, rowLp);
+            }
+            choicesScroll.addView(choices);
+            int maxHeight = Math.min(dp(360), activity.getResources().getDisplayMetrics().heightPixels - dp(180));
+            panel.addView(choicesScroll, new LinearLayout.LayoutParams(-1, Math.max(dp(72), maxHeight)));
+            dialog.setContentView(panel);
+            dialog.show();
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                attrs.dimAmount = .28f;
+                window.setAttributes(attrs);
+                int width = Math.min(dp(420), activity.getResources().getDisplayMetrics().widthPixels - dp(40));
+                window.setLayout(width, -2);
+                window.setGravity(Gravity.CENTER);
+            }
+            return true;
+        }
+    }
+
+    /** Selected value control: quiet grouped surface, clear label, and a simple disclosure mark. */
+    private ArrayAdapter<String> appleMenuAdapter(java.util.List<String> values) {
+        return new ArrayAdapter<String>(activity, android.R.layout.simple_spinner_item, values) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                LinearLayout control = new LinearLayout(activity);
+                control.setGravity(Gravity.CENTER_VERTICAL);
+                control.setPadding(dp(14), dp(3), dp(14), dp(3));
+                control.setMinimumHeight(dp(50));
+                control.setBackground(round(SURFACE_2, 14, isDarkPalette() ? 0xFF48484A : 0xFFE1E1E6, 1));
+                TextView value = text(getItem(position), 15, TEXT, false);
+                control.addView(value, new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView disclosure = text("⌄", 20, MUTED, false);
+                disclosure.setGravity(Gravity.CENTER);
+                control.addView(disclosure, new LinearLayout.LayoutParams(dp(24), -2));
+                return control;
+            }
+        };
+    }
+
     private void buildDrivers() {
         LinearLayout intro = card();
         TextView eyebrow = text("DEVICE GRAPHICS", 11, BLUE, true);
@@ -769,12 +869,10 @@ final class NativeUi {
         LinearLayout automatic = card();
         automatic.addView(text("Automatic driver", 18, TEXT, true));
         addTop(automatic, text("Recommended. nx2android chooses the safest compatible driver for each game. It can install a verified Turnip build when your Adreno GPU supports it, then only activates it for profiles that need it.", 13, MUTED, false), 6);
-        driverModeSpinner = new Spinner(activity);
-        ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item,
-                new String[]{"Auto · recommended", "Android system Vulkan", "Mesa Turnip", "Custom library"});
-        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        driverModeSpinner.setAdapter(modeAdapter);
-        driverModeSpinner.setBackground(round(SURFACE_2, 15, isDarkPalette() ? 0x55FFFFFF : 0x55FFFFFF, 1));
+        driverModeSpinner = new AppleMenuSpinner(activity);
+        driverModeSpinner.setMenuTitle("Driver preference");
+        driverModeSpinner.setAdapter(appleMenuAdapter(java.util.Arrays.asList(
+                "Auto · recommended", "Android system Vulkan", "Mesa Turnip", "Custom library")));
         addTop(automatic, text("Driver preference", 13, TEXT, true), 10);
         addTop(automatic, driverModeSpinner, 6);
         pageHost.addView(automatic);
@@ -782,8 +880,8 @@ final class NativeUi {
         LinearLayout installed = card();
         installed.addView(text("Installed drivers", 18, TEXT, true));
         addTop(installed, text("App-local libraries available to compatible game profiles.", 13, MUTED, false), 4);
-        installedDriverSpinner = new Spinner(activity);
-        installedDriverSpinner.setBackground(round(SURFACE_2, 15, isDarkPalette() ? 0x55FFFFFF : 0x55FFFFFF, 1));
+        installedDriverSpinner = new AppleMenuSpinner(activity);
+        installedDriverSpinner.setMenuTitle("Installed drivers");
         addTop(installed, installedDriverSpinner, 8);
         LinearLayout installedActions = new LinearLayout(activity);
         installedActions.setOrientation(LinearLayout.HORIZONTAL);
@@ -799,8 +897,8 @@ final class NativeUi {
         LinearLayout catalogue = card();
         catalogue.addView(text("Driver catalogue", 18, TEXT, true));
         addTop(catalogue, text("Multiple verified community Turnip builds from maintained driver repositories. Every download must match its published SHA-256 checksum before it is installed.", 13, MUTED, false), 6);
-        catalogDriverSpinner = new Spinner(activity);
-        catalogDriverSpinner.setBackground(round(SURFACE_2, 15, isDarkPalette() ? 0x55FFFFFF : 0x55FFFFFF, 1));
+        catalogDriverSpinner = new AppleMenuSpinner(activity);
+        catalogDriverSpinner.setMenuTitle("Available driver builds");
         addTop(catalogue, catalogDriverSpinner, 8);
         Button downloadDriver = primary("Install selected driver");
         addTop(catalogue, downloadDriver, 8);
@@ -1179,9 +1277,7 @@ final class NativeUi {
                 labels.add(item.optString("name", "Vulkan driver") + ("turnip".equals(item.optString("kind")) ? " · Turnip" : " · custom"));
             }
             if (labels.isEmpty()) { labels.add("No extra driver installed · using system/profile"); paths.add(""); }
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, labels);
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            installedDriverSpinner.setAdapter(adapter);
+            installedDriverSpinner.setAdapter(appleMenuAdapter(labels));
             installedDriverSpinner.setTag(paths);
             String preferred = activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE)
                     .getString(driverProfileKey() + ":path", "");
@@ -1214,9 +1310,7 @@ final class NativeUi {
                         String.format(java.util.Locale.ROOT, "%.1f MB", item.optLong("size", 0) / 1048576.0));
             }
             if (labels.isEmpty()) labels.add(catalog.optString("error", "No catalogue entries available"));
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item, labels);
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            catalogDriverSpinner.setAdapter(adapter);
+            catalogDriverSpinner.setAdapter(appleMenuAdapter(labels));
             if (driverStatus != null) {
                 String support = catalog.optString("support", "External Turnip support is limited to supported Adreno GPUs.");
                 JSONObject device = catalog.optJSONObject("device");
@@ -1988,21 +2082,14 @@ final class NativeUi {
         v.setOrientation(LinearLayout.VERTICAL);
         int inset = compactMode ? 15 : 18;
         v.setPadding(dp(inset), dp(compactMode ? 15 : 17), dp(inset), dp(compactMode ? 15 : 17));
-        v.setBackground(glassCardBackground());
-        v.setElevation(dp(1));
+        // Content cards use a quiet, opaque system surface. Liquid Glass belongs
+        // only to the floating navigation dock, never to the content layer.
+        v.setBackground(round(SURFACE, 18, isDarkPalette() ? 0xFF38383A : 0xFFE5E5EA, 1));
+        v.setElevation(0f);
         v.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(12);
         v.setLayoutParams(lp);
-        if (Build.VERSION.SDK_INT >= 33 && glassOverlay != null && shellView != null) {
-            LiquidGlassView glass = new LiquidGlassView(activity);
-            glass.bind(shellView);
-            configureCardGlass(glass);
-            glassOverlay.addView(glass, new FrameLayout.LayoutParams(0, 0));
-            glassBindings.add(new GlassBinding(v, glass));
-            v.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> updateGlassPositions());
-            glassOverlay.post(this::updateGlassPositions);
-        }
         return v;
     }
 
@@ -2067,13 +2154,7 @@ final class NativeUi {
      * while retaining enough contrast for text and controls.
      */
     private android.graphics.drawable.Drawable glassCardBackground() {
-        int top = isDarkPalette() ? 0x7136363A : 0xA8FFFFFF;
-        int bottom = isDarkPalette() ? 0x501F1F23 : 0x80E9EDF5;
-        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{top, bottom});
-        glass.setCornerRadius(dp(18));
-        glass.setStroke(dp(1), isDarkPalette() ? 0x65FFFFFF : 0xD0FFFFFF);
-        return glass;
+        return round(SURFACE, 18, isDarkPalette() ? 0xFF38383A : 0xFFE5E5EA, 1);
     }
     private TextView text(String value, int size, int color, boolean bold) {
         TextView v = new TextView(activity);
