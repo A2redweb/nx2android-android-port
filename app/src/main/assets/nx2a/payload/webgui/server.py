@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""nx2android phone GUI: a local web app (stdlib only) that drives `python -m porter`. Only the app itself can use it: a random token, a Host check and a same-site cookie guard every request."""
+"""nx2android local API service (stdlib only) that drives `python -m porter`. The native Android app authenticates every request with a per-launch token and a loopback Host check."""
 import contextlib, glob, hashlib, hmac, http.cookies, io, json, os, re, select, signal, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -65,7 +65,7 @@ def job_active():
 
 
 # Porter sync can involve a network download and extraction. Serialize it, but do not
-# make the local web UI wait for it during application startup.
+# keep the native client responsive while it waits during application startup.
 PORTER_LOCK = threading.Lock()
 PREBUILT_LOCK = threading.Lock()
 
@@ -949,16 +949,12 @@ class H(BaseHTTPRequestHandler):
         try:
             ck = http.cookies.SimpleCookie(self.headers.get('Cookie', ''))
             if 'nx2a' in ck and hmac.compare_digest(ck['nx2a'].value, TOKEN): return True
-            if path == '/' and hmac.compare_digest(q.get('t', [''])[0], TOKEN): self.set_cookie = True; return True
         except (TypeError, http.cookies.CookieError): pass
         self.send('forbidden', 'text/plain', 403); return False
 
     def do_GET(self):
         u = urlparse(self.path); q = parse_qs(u.query)
-        self.set_cookie = False
         if not self.gate(u.path, q): return
-        if u.path == '/':
-            return self.send((HERE / 'index.html').read_bytes(), 'text/html', headers={'Set-Cookie': f'nx2a={TOKEN}; Path=/; HttpOnly; SameSite=Strict'} if self.set_cookie else None)
         if u.path == '/api/status':
             try: pat = STATUS.read_text()[-400:]
             except OSError: pat = ''
@@ -1153,5 +1149,5 @@ if __name__ == '__main__':
     threading.Thread(target=bootstrap_build_environment, name='nx2a-build-bootstrap', daemon=True).start()
     threading.Thread(target=auto_porter, daemon=True).start()
     threading.Thread(target=adb_auto.loop, args=(ENV, lambda: not JOB['done']), daemon=True).start()
-    print(f'nx2android GUI {VERSION} on 127.0.0.1:{PORT} (porter: {REPO}; initial sync in background)', flush=True)
+    print(f'nx2android API {VERSION} on 127.0.0.1:{PORT} (porter: {REPO}; initial sync in background)', flush=True)
     ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
