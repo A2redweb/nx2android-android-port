@@ -869,7 +869,8 @@ final class NativeUi {
         if (libraryManager != null) return;
         java.io.File libRoot = new java.io.File(activity.getFilesDir(), "library");
         unknown.none.nx2android.library.LibraryStore store = new unknown.none.nx2android.library.LibraryStore(libRoot);
-        unknown.none.nx2android.library.ArtworkManager art = new unknown.none.nx2android.library.ArtworkManager(store, null);
+        unknown.none.nx2android.library.ArtworkManager art = new unknown.none.nx2android.library.ArtworkManager(
+                store, new unknown.none.nx2android.library.SteamGridDbArtworkProvider(activity));
         libraryManager = new unknown.none.nx2android.library.LibraryManager(
                 store, art, new unknown.none.nx2android.library.android.PackageInstallProbe(activity.getPackageManager()));
         libraryIngest = new unknown.none.nx2android.library.PortIngest(
@@ -1901,6 +1902,75 @@ final class NativeUi {
             activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE).edit()
                     .remove("jobs").remove("port_output").apply();
             toast("Porting defaults saved");
+        });
+
+        g = sectionGroup(body, "Artwork");
+        addItem(g, rowText("SteamGridDB", "Use your own API key to find game cover artwork for your library. The key is encrypted on this device."));
+        EditText steamGridKey = field("SteamGridDB API key");
+        steamGridKey.setSingleLine(true);
+        steamGridKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        steamGridKey.setText(unknown.none.nx2android.library.SecureSteamGridDBKey.read(activity));
+        addItem(g, steamGridKey);
+        CheckBox revealKey = new CheckBox(activity);
+        revealKey.setText("Show API key");
+        revealKey.setTextColor(TEXT);
+        revealKey.setButtonTintList(android.content.res.ColorStateList.valueOf(BLUE));
+        revealKey.setOnCheckedChangeListener((button, checked) -> {
+            int cursor = steamGridKey.getSelectionStart();
+            steamGridKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                    (checked ? android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                             : android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            steamGridKey.setSelection(Math.max(0, Math.min(cursor, steamGridKey.length())));
+        });
+        addItem(g, revealKey);
+        TextView steamGridStatus = text(
+                steamGridKey.getText().length() == 0 ? "No API key saved. Artwork lookup is disabled." : "An API key is saved on this device.",
+                13, MUTED, false);
+        addItem(g, steamGridStatus);
+        Button saveSteamGridKey = primary("Save API key");
+        addItem(g, saveSteamGridKey);
+        saveSteamGridKey.setOnClickListener(v -> {
+            String entered = steamGridKey.getText().toString().trim();
+            if (entered.isEmpty()) { toast("Enter an API key first."); return; }
+            try {
+                unknown.none.nx2android.library.SecureSteamGridDBKey.save(activity, entered);
+                steamGridStatus.setText("API key saved securely on this device.");
+                toast("SteamGridDB API key saved");
+            } catch (Exception e) {
+                steamGridStatus.setText("Could not securely save the API key.");
+                toast("Could not save the SteamGridDB API key.");
+            }
+        });
+        Button testSteamGridKey = pill("Test connection", false);
+        addItem(g, testSteamGridKey);
+        testSteamGridKey.setOnClickListener(v -> {
+            String entered = steamGridKey.getText().toString().trim();
+            if (entered.isEmpty()) { steamGridStatus.setText("Enter an API key before testing."); return; }
+            steamGridStatus.setText("Checking the SteamGridDB connection…");
+            testSteamGridKey.setEnabled(false);
+            io.execute(() -> {
+                boolean valid = false;
+                String error = "";
+                try { valid = unknown.none.nx2android.library.SteamGridDbArtworkProvider.testKey(entered); }
+                catch (Exception e) { error = e.getMessage() == null ? "Connection failed." : e.getMessage(); }
+                final boolean ok = valid;
+                final String message = error;
+                main.post(() -> {
+                    testSteamGridKey.setEnabled(true);
+                    steamGridStatus.setText(ok ? "Connected. SteamGridDB accepted your API key."
+                            : (message.isEmpty() ? "SteamGridDB did not accept that API key." : message));
+                    steamGridStatus.setTextColor(ok ? GREEN : RED);
+                });
+            });
+        });
+        Button clearSteamGridKey = destructive("Remove saved API key");
+        addItem(g, clearSteamGridKey);
+        clearSteamGridKey.setOnClickListener(v -> {
+            unknown.none.nx2android.library.SecureSteamGridDBKey.clear(activity);
+            steamGridKey.setText("");
+            steamGridStatus.setText("API key removed. Artwork lookup is disabled.");
+            steamGridStatus.setTextColor(MUTED);
+            toast("SteamGridDB API key removed");
         });
 
         g = sectionGroup(body, "Services");
