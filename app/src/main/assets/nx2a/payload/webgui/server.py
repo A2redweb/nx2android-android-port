@@ -266,6 +266,7 @@ def start_job(argv, kind='', options=None):
                 job_log(msg)
                 with LOCK:
                     JOB['code'] = 0
+                    JOB['starting'] = False
                     JOB['done'] = True
                 return
             tool_env = {}
