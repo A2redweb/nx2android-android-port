@@ -674,6 +674,8 @@ class H(BaseHTTPRequestHandler):
             except OSError: pat = ''
             return self.j({'version': VERSION, 'ota': ver(OTA), 'update_ready': ver(OTA) > int(VERSION or 0), 'patches': pat, 'porter': porter_sync.state(), 'porter_commit': porter_sync.commit(), 'porter_mode': porter_sync.mode(), 'porter_good': str(porter_sync._payload().get('porter_good') or '')[:9], 'update_msg': UPD['msg']})
         if u.path == '/api/doctor':
+            if job_active():
+                return self.j({'pending': True, 'stage': JOB.get('stage', 'Preparing build tools')})
             with DOCTOR_LOCK:
                 refresh = q.get('refresh', ['0'])[0] == '1'
                 if refresh and not DOCTOR['running']:
