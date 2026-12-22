@@ -956,7 +956,10 @@ final class NativeUi {
     }
 
     private void refreshHome() {
-        refreshDoctor();
+        // A completed workspace should open immediately. Full 10-check diagnostics
+        // run when Setup is opened, not on every ordinary Home launch.
+        if (!setupComplete) refreshDoctor();
+        else if (healthText != null) healthText.setText("Ready to build\\nEnvironment diagnostics are available in Settings.");
         loadOutputs();
     }
 
