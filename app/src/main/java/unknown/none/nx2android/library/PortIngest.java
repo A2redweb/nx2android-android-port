@@ -4,8 +4,6 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Pulls finished APKs from the porter's output folder into the library.
@@ -116,9 +114,37 @@ public final class PortIngest {
     }
 
     private String jsonString(String json, String key) {
-        Matcher matcher = Pattern.compile("\\"" + Pattern.quote(key) + "\\"\\s*:\\s*\\"((?:\\\\\\\\.|[^\\"\\\\])*)\\"").matcher(json);
-        if (!matcher.find()) return null;
-        return matcher.group(1).replace("\\\\n", "\n").replace("\\\\r", "\r")
-                .replace("\\\\t", "\t").replace("\\\\"", "\"").replace("\\\\\\\\", "\\\\");
-    }
-}
+        String token = "\"" + key + "\"";
+        int keyAt = json.indexOf(token);
+        if (keyAt < 0) return null;
+        int colon = json.indexOf(':', keyAt + token.length());
+        if (colon < 0) return null;
+        int quote = json.indexOf('"', colon + 1);
+        if (quote < 0) return null;
+        StringBuilder value = new StringBuilder();
+        for (int i = quote + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"') return value.toString();
+            if (c != '\\') { value.append(c); continue; }
+            if (++i >= json.length()) return null;
+            char escaped = json.charAt(i);
+            switch (escaped) {
+                case '"': value.append('"'); break;
+                case '\\': value.append('\\'); break;
+                case '/': value.append('/'); break;
+                case 'b': value.append('\b'); break;
+                case 'f': value.append('\f'); break;
+                case 'n': value.append('\n'); break;
+                case 'r': value.append('\r'); break;
+                case 't': value.append('\t'); break;
+                case 'u':
+                    if (i + 4 >= json.length()) return null;
+                    try { value.append((char) Integer.parseInt(json.substring(i + 1, i + 5), 16)); }
+                    catch (NumberFormatException e) { return null; }
+                    i += 4;
+                    break;
+                default: return null;
+            }
+        }
+        return null;
+    }}
