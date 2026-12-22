@@ -102,6 +102,10 @@ final class NativeUi {
     private int lastCompletedLogSeq = -1;
     private boolean taskRunning = false;
     private boolean appearanceRefreshPending = false;
+    private boolean currentJobProducedApk = false;
+    private unknown.none.nx2android.library.LibraryManager libraryManager;
+    private unknown.none.nx2android.library.PortIngest libraryIngest;
+    private unknown.none.nx2android.library.ui.LibraryPanel libraryPanel;
     private double activeStartedAt = 0;
     private final Runnable elapsedTicker = new Runnable() {
         @Override public void run() {
@@ -121,6 +125,7 @@ final class NativeUi {
         hapticsEnabled = preferences.getBoolean("haptics", true);
         setupComplete = preferences.getBoolean("setup_complete", false);
         resolvePalette();
+        ensureLibraryComponents();
     }
 
     private void resolvePalette() {
@@ -280,6 +285,7 @@ final class NativeUi {
         nav.setBackgroundColor(Color.TRANSPARENT);
         nav.setElevation(0f);
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
+        addNav("library", "Library");
         addNav("setup", "Setup");
         addNav("port", "New port");
         addNav("activity", "Builds");
@@ -493,6 +499,7 @@ final class NativeUi {
             else if ("port".equals(id)) buildPort();
             else if ("device".equals(id)) buildDevice();
             else if ("drivers".equals(id)) buildDrivers();
+            else if ("library".equals(id)) buildLibrary();
             else buildActivity();
             pageHost.setAlpha(0f);
             pageHost.setTranslationY(reduceMotion ? 0 : dp(4));
@@ -508,6 +515,9 @@ final class NativeUi {
         } else if ("device".equals(id)) {
             pageTitle.setText("Devices");
             pageSubtitle.setText("Connect your phone and manage game data transfers.");
+        } else if ("library".equals(id)) {
+            pageTitle.setText("Library");
+            pageSubtitle.setText("Your saved and installed games.");
         } else if ("drivers".equals(id)) {
             pageTitle.setText("Graphics");
             pageSubtitle.setText("Find, install, and manage compatible Vulkan drivers.");
@@ -853,6 +863,63 @@ final class NativeUi {
                 return control;
             }
         };
+    }
+
+    private void ensureLibraryComponents() {
+        if (libraryManager != null) return;
+        java.io.File libRoot = new java.io.File(activity.getFilesDir(), "library");
+        unknown.none.nx2android.library.LibraryStore store = new unknown.none.nx2android.library.LibraryStore(libRoot);
+        unknown.none.nx2android.library.ArtworkManager art = new unknown.none.nx2android.library.ArtworkManager(store, null);
+        libraryManager = new unknown.none.nx2android.library.LibraryManager(
+                store, art, new unknown.none.nx2android.library.android.PackageInstallProbe(activity.getPackageManager()));
+        libraryIngest = new unknown.none.nx2android.library.PortIngest(
+                libraryManager, new unknown.none.nx2android.library.android.AndroidApkInfoReader(activity.getPackageManager()));
+        libraryManager.startup();
+    }
+
+    /** Builds the Library page. The output path comes from the porter's effective config. */
+    private void buildLibrary() {
+        ensureLibraryComponents();
+        libraryPanel = new unknown.none.nx2android.library.ui.LibraryPanel(
+                activity, libraryManager, libraryIngest, new unknown.none.nx2android.library.ui.LibraryPanel.Host() {
+                    @Override public java.io.File outputDir() {
+                        String path = activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE)
+                                .getString("port_output", "");
+                        if (path == null || path.trim().isEmpty()) path = preferences.getString("default_output", "");
+                        if (path == null || path.trim().isEmpty()) path = "/sdcard/Switch/Ports";
+                        return new java.io.File(path);
+                    }
+                    @Override public void openPort() { showPage("port"); }
+                }, BG, SURFACE, TEXT, MUTED, BLUE, GREEN, RED);
+        pageHost.addView(libraryPanel.view(), new LinearLayout.LayoutParams(-1, -2));
+        final unknown.none.nx2android.library.ui.LibraryPanel panel = libraryPanel;
+        get("/api/outputs", result -> {
+            String folder = result.optString("folder", "");
+            panel.refresh(folder.isEmpty() ? panelOutputFallback() : new java.io.File(folder));
+        });
+    }
+
+    private java.io.File panelOutputFallback() {
+        String path = activity.getSharedPreferences("native_port_draft", Activity.MODE_PRIVATE)
+                .getString("port_output", "");
+        if (path == null || path.trim().isEmpty()) path = preferences.getString("default_output", "");
+        if (path == null || path.trim().isEmpty()) path = "/sdcard/Switch/Ports";
+        return new java.io.File(path);
+    }
+
+    /** Best-effort library save after a successful port. It never changes the port result. */
+    private void saveCompletedApkToLibrary(String path) {
+        if (path == null || path.trim().isEmpty()) return;
+        ensureLibraryComponents();
+        final java.io.File apk = new java.io.File(path);
+        io.execute(() -> {
+            unknown.none.nx2android.library.PortIngest.Report report = libraryIngest.ingest(apk);
+            main.post(() -> {
+                if (report.added > 0) toast("Saved to Library");
+                else if (report.skipped > 0) toast("Port completed. The APK could not be added to Library; the original was kept.");
+                if (libraryPanel != null && "library".equals(page)) libraryPanel.refresh(apk.getParentFile());
+            });
+        });
     }
 
     private void buildDrivers() {
@@ -1455,7 +1522,7 @@ final class NativeUi {
         post("/api/port", options, result -> {
             if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
             taskRunning = true;
-            since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; showPage("activity"); toast("Port started");
+            since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; apkPath = ""; currentJobProducedApk = false; showPage("activity"); toast("Port started");
         });
     }
 
@@ -1573,6 +1640,8 @@ final class NativeUi {
         int next = r.optInt("next", since);
         if (next < since) {          // the server started a new job; read its output from the beginning
             since = 0;
+            currentJobProducedApk = false;
+            apkPath = "";
             lastBuildOutput = "";
             lastBuildPrettyOutput = "";
             if (buildLog != null) buildLog.setText("");
@@ -1602,6 +1671,7 @@ final class NativeUi {
                     if (!message.isEmpty()) appendPrettyBuildLine(message);
                 } else if ("result".equals(type)) {
                     apkPath = ev.optString("apk", "");
+                    currentJobProducedApk = !apkPath.isEmpty();
                     dataPath = ev.optString("data", "");
                     dataPackage = ev.optString("package", "");
                     appendPrettyBuildLine("APK created · " + apkPath);
@@ -1626,6 +1696,9 @@ final class NativeUi {
             if (seq != lastCompletedLogSeq) {
                 lastCompletedLogSeq = seq;
                 int code = r.optInt("code", 0);
+                boolean producedApk = currentJobProducedApk;
+                currentJobProducedApk = false;
+                if (code == 0 && producedApk) saveCompletedApkToLibrary(apkPath);
                 appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
                 if (code != 0) {
                     get("/api/lastlog", detail -> {
