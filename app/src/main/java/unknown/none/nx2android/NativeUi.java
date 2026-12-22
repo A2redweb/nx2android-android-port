@@ -1885,12 +1885,29 @@ final class NativeUi {
         v.setOrientation(LinearLayout.VERTICAL);
         int inset = compactMode ? 15 : 18;
         v.setPadding(dp(inset), dp(compactMode ? 15 : 17), dp(inset), dp(compactMode ? 15 : 17));
-        v.setBackground(round(SURFACE, 18, 0, 0));
-        v.setElevation(0f);
+        v.setBackground(glassCardBackground());
+        v.setElevation(dp(1));
+        v.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(12);
         v.setLayoutParams(lp);
         return v;
+    }
+
+    /**
+     * A layered translucent material for content surfaces. The navigation dock uses
+     * LiquidGlassView for live refraction; these cards add the matching soft rim,
+     * upper specular wash and depth without placing a sampling view inside its own
+     * sampling source (which would create recursive capture artifacts).
+     */
+    private android.graphics.drawable.Drawable glassCardBackground() {
+        int top = isDarkPalette() ? 0xD936363A : 0xEFFFFFFF;
+        int bottom = isDarkPalette() ? 0xC51F1F23 : 0xDDE9EDF5;
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        glass.setCornerRadius(dp(18));
+        glass.setStroke(dp(1), isDarkPalette() ? 0x45FFFFFF : 0xB8FFFFFF);
+        return glass;
     }
     private TextView text(String value, int size, int color, boolean bold) {
         TextView v = new TextView(activity);
@@ -1974,14 +1991,17 @@ final class NativeUi {
         if (navGlass == null || Build.VERSION.SDK_INT < 33) return;
         int color = BLUE;
         navGlass.setCornerRadius(dp(22));
-        navGlass.setRefractionHeight(dp(24));
-        navGlass.setRefractionOffset(dp(64));
-        navGlass.setDispersion(.16f);
-        navGlass.setBlurRadius(.65f);
+        // Stronger lens profile: visible edge bending and chromatic separation,
+        // with a low blur so the sampled content remains legible.
+        navGlass.setRefractionHeight(dp(38));
+        navGlass.setRefractionOffset(dp(82));
+        navGlass.setDispersion(.28f);
+        navGlass.setBlurRadius(.32f);
         navGlass.setTintColorRed(Color.red(color) / 255f);
         navGlass.setTintColorGreen(Color.green(color) / 255f);
         navGlass.setTintColorBlue(Color.blue(color) / 255f);
-        navGlass.setTintAlpha(.075f);
+        navGlass.setTintAlpha(.035f);
+        navGlass.setTouchEffectEnabled(true);
         navGlass.setClickable(false);
         navGlass.setFocusable(false);
     }
@@ -1991,9 +2011,9 @@ final class NativeUi {
         float r = dp(22);
         d.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
         if (Build.VERSION.SDK_INT >= 33) {
-            // Keep the sampling surface visible beneath LiquidGlassView.
-            d.setColor(tint(BLUE, 0x0A));
-            d.setStroke(dp(1), tint(BLUE, 0x55));
+            // The live LiquidGlassView sits above this subtle material base.
+            d.setColor(tint(BLUE, 0x0D));
+            d.setStroke(dp(1), isDarkPalette() ? 0x55FFFFFF : 0xBFFFFFFF);
         } else {
             d.setColor(SURFACE);
             if (!isDarkPalette()) d.setStroke(dp(1), 0xFFE5E5EA);
