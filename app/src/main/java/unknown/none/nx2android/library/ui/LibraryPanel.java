@@ -1,0 +1,277 @@
+package unknown.none.nx2android.library.ui;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.content.pm.PackageInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.io.File;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import unknown.none.nx2android.library.LibraryManager;
+import unknown.none.nx2android.library.PortIngest;
+import unknown.none.nx2android.library.android.GameActions;
+
+/**
+ * Library screen: saved and installed games, install/launch, export, remove.
+ * Not compile-verified in this environment (no Android SDK). Hook it into the dock as a tab.
+ */
+public final class LibraryPanel {
+    /** The host supplies the porter's output folder and a way to go to the Port tab. */
+    public interface Host {
+        File outputDir();
+        void openPort();
+    }
+
+    private final int BG, SURFACE, TEXT, MUTED, BLUE, GREEN, RED;
+    private final AtomicInteger refreshGeneration = new AtomicInteger();
+
+    private final Context ctx;
+    private final LibraryManager manager;
+    private final PortIngest ingest;
+    private final Host host;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final LinearLayout root;
+    private final TextView summary;
+    private final LinearLayout list;
+
+    public LibraryPanel(Context ctx, LibraryManager manager, PortIngest ingest, Host host,
+                        int bg, int surface, int textColor, int muted, int blue, int green, int red) {
+        this.ctx = ctx;
+        this.manager = manager;
+        this.ingest = ingest;
+        this.host = host;
+        this.BG = bg;
+        this.SURFACE = surface;
+        this.TEXT = textColor;
+        this.MUTED = muted;
+        this.BLUE = blue;
+        this.GREEN = green;
+        this.RED = red;
+
+        root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setPadding(dp(16), dp(8), dp(16), dp(24));
+
+        summary = text("", 13, MUTED, false);
+        root.addView(summary, lp(0, 4, 0, 16));
+
+        list = new LinearLayout(ctx);
+        list.setOrientation(LinearLayout.VERTICAL);
+        root.addView(list);
+    }
+
+    public View view() { return root; }
+
+    /** Scans the configured output folder off the main thread, then rebuilds the list. */
+    public void refresh() { refresh(host.outputDir()); }
+
+    public void refresh(File outputDir) {
+        final int generation = refreshGeneration.incrementAndGet();
+        new Thread(() -> {
+            ingest.scan(outputDir);
+            List<LibraryManager.GameView> games = manager.list();
+            main.post(() -> { if (generation == refreshGeneration.get()) render(games); });
+        }, "library-refresh").start();
+    }
+
+    private void render(List<LibraryManager.GameView> games) {
+        list.removeAllViews();
+        if (games.isEmpty()) {
+            list.addView(emptyState());
+            summary.setText("No games yet");
+            return;
+        }
+        long total = 0;
+        for (LibraryManager.GameView g : games) if (g.saved) total += g.sizeBytes;
+        summary.setText(games.size() + (games.size() == 1 ? " game" : " games") + " · " + formatSize(total) + " saved");
+        for (LibraryManager.GameView g : games) list.addView(row(g));
+    }
+
+    private View emptyState() {
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(8), dp(32), dp(8), dp(8));
+        box.addView(text("Your library is empty", 17, TEXT, true));
+        box.addView(text("Finished ports are saved here automatically.", 15, MUTED, false));
+        Button port = button("Port a game", BLUE, Color.WHITE);
+        port.setOnClickListener(v -> host.openPort());
+        box.addView(port, lp(0, 16, 0, 0));
+        return box;
+    }
+
+    private View row(LibraryManager.GameView g) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+        surface.setColor(SURFACE);
+        surface.setCornerRadius(dp(16));
+        surface.setStroke(dp(1), 0x22000000);
+        card.setBackground(surface);
+
+        LinearLayout head = new LinearLayout(ctx);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView icon = new ImageView(ctx);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setImageDrawable(loadIcon(g));
+        head.addView(icon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView name = text(g.title, 17, TEXT, true);
+        LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0, -2, 1);
+        nameLp.leftMargin = dp(12);
+        head.addView(name, nameLp);
+        head.addView(chip(g.installed ? "Installed" : (g.saved ? "Saved" : "Missing"),
+                g.installed ? GREEN : (g.saved ? BLUE : RED)));
+        card.addView(head);
+
+        String detail = (g.versionName.isEmpty() ? "" : "Version " + g.versionName + " · ") + formatSize(g.sizeBytes);
+        card.addView(text(detail, 13, LABEL_2, false), lp(0, 2, 0, 10));
+
+        LinearLayout actions = new LinearLayout(ctx);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        if (g.installed) actions.addView(action("Launch", BLUE, v -> launch(g)));
+        else if (g.saved) actions.addView(action("Install", BLUE, v -> install(g)));
+        if (g.saved) actions.addView(action("Export", MUTED, v -> export(g)));
+        else card.addView(text("Saved APK is missing or damaged. The installed game can still be launched.", 13, RED, false));
+        actions.addView(action("Remove", RED, v -> confirmRemove(g)));
+        card.addView(actions);
+
+        LinearLayout.LayoutParams lp = lp(0, 0, 0, 12);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private void install(LibraryManager.GameView g) {
+        File apk = manager.savedApk(g.gameId);
+        if (apk == null) { toast("The saved APK is missing or damaged"); return; }
+        if (!GameActions.install(ctx, apk)) toast("Allow installs from nx2android in Android settings, then try again.");
+    }
+
+    private void launch(LibraryManager.GameView g) {
+        if (!GameActions.launch(ctx, g.packageName)) toast("This game has no launch screen to open");
+    }
+
+    private void export(LibraryManager.GameView g) {
+        new Thread(() -> {
+            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                main.post(() -> toast("Could not access Downloads"));
+                return;
+            }
+            String base = safeName(g.title);
+            if (base.isEmpty()) base = "game";
+            File dest = new File(dir, base + ".apk");
+            int suffix = 2;
+            while (dest.exists()) dest = new File(dir, base + " (" + suffix++ + ").apk");
+            String msg;
+            try {
+                manager.exportApk(g.gameId, dest);
+                msg = "Exported to Downloads";
+            } catch (Exception e) {
+                msg = "Export failed: " + e.getMessage();
+            }
+            String out = msg;
+            main.post(() -> toast(out));
+        }, "library-export").start();
+    }
+
+    private void confirmRemove(LibraryManager.GameView g) {
+        new AlertDialog.Builder(ctx)
+                .setTitle("Remove " + g.title + "?")
+                .setMessage("This removes the saved copy from your library. The installed game, if any, stays installed.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Remove", (d, w) -> {
+                    manager.remove(g.gameId);
+                    refresh();
+                })
+                .show();
+    }
+
+    private Drawable loadIcon(LibraryManager.GameView game) {
+        try {
+            if (game.installed) return ctx.getPackageManager().getApplicationIcon(game.packageName);
+            File apk = manager.savedApk(game.gameId);
+            if (apk != null) {
+                PackageInfo info = ctx.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
+                if (info != null && info.applicationInfo != null) {
+                    ApplicationInfo app = info.applicationInfo;
+                    app.sourceDir = apk.getAbsolutePath();
+                    app.publicSourceDir = apk.getAbsolutePath();
+                    return ctx.getPackageManager().getApplicationIcon(app);
+                }
+            }
+        } catch (PackageManager.NameNotFoundException | RuntimeException ignored) { }
+        return ctx.getDrawable(android.R.drawable.sym_def_app_icon);
+    }
+
+    private void toast(String s) {
+        android.widget.Toast.makeText(ctx, s, android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private TextView chip(String s, int color) {
+        TextView t = text(s, 12, color, true);
+        t.setPadding(dp(8), dp(3), dp(8), dp(3));
+        return t;
+    }
+
+    private Button action(String label, int color, View.OnClickListener l) {
+        Button b = button(label, Color.TRANSPARENT, color);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private Button button(String label, int bg, int fg) {
+        Button b = new Button(ctx);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(fg);
+        b.setBackgroundColor(bg);
+        return b;
+    }
+
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(ctx);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setTypeface(bold ? Typeface.create("sans-serif-medium", Typeface.NORMAL) : Typeface.DEFAULT);
+        return t;
+    }
+
+    private LinearLayout.LayoutParams lp(int l, int t, int r, int b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(dp(l), dp(t), dp(r), dp(b));
+        return p;
+    }
+
+    private int dp(int v) { return Math.round(v * ctx.getResources().getDisplayMetrics().density); }
+
+    static String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024) return String.format("%.0f KB", kb);
+        double mb = kb / 1024.0;
+        if (mb < 1024) return String.format("%.0f MB", mb);
+        return String.format("%.1f GB", mb / 1024.0);
+    }
+
+    static String safeName(String s) {
+        return s == null ? "" : s.replaceAll("[^A-Za-z0-9 ._-]", "_").trim();
+    }
+}
