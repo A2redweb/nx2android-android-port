@@ -613,16 +613,24 @@ def stage_driver(path):
     import shutil, zipfile
     p = Path(path.strip()).expanduser()
     if not p.is_file(): raise ValueError(f'driver not found: {p}')
+    if p.stat().st_size > 100 * 1024 * 1024: raise ValueError('driver file exceeds the 100 MB safety limit')
     d = GAMES / '_drivers'; d.mkdir(parents=True, exist_ok=True)
     if p.suffix.lower() == '.zip':
         with zipfile.ZipFile(p) as z:
-            names = [n for n in z.namelist() if n.lower().endswith('.so') and not n.endswith('/')]
+            matches = [i for i in z.infolist() if i.filename.lower().endswith('.so') and not i.is_dir()]
+            names = [i.filename for i in matches]
             if not names: raise ValueError(f'{p.name}: no .so library inside the zip')
             if len(names) > 1: raise ValueError(f'{p.name}: more than one .so inside ({", ".join(Path(n).name for n in names[:4])}); extract the driver and pick the .so')
+            info = matches[0]
+            if info.file_size <= 0 or info.file_size > 100 * 1024 * 1024:
+                raise ValueError('driver library inside the archive exceeds the 100 MB safety limit')
+            if info.compress_size and info.file_size / info.compress_size > 200:
+                raise ValueError('driver archive has an unsafe compression ratio')
             out = d / Path(names[0]).name
-            with z.open(names[0]) as r, open(out, 'wb') as f: shutil.copyfileobj(r, f)
+            with z.open(info) as r, open(out, 'wb') as f: shutil.copyfileobj(r, f)
     elif p.suffix.lower() == '.so':
-        out = d / p.name; shutil.copyfile(p, out)
+        out = d / p.name
+        if p.resolve() != out.resolve(): shutil.copyfile(p, out)
     else: raise ValueError('the driver must be a .so file (or a .zip that holds one)')
     h = out.read_bytes()[:20]
     if h[:4] != b'\x7fELF' or h[4] != 2 or int.from_bytes(h[18:20], 'little') != 183:
