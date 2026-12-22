@@ -3,6 +3,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'unknown.none.nx2android'
     compileSdk 37
+    compileSdkMinor 0
     defaultConfig {
         applicationId 'unknown.none.nx2android'
         minSdk 27
