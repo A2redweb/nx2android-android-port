@@ -244,7 +244,7 @@ def start_job(argv, kind='', options=None):
         if not JOB['done']: return False
         CANCEL.clear()
         opts = options or {}
-        JOB.update(p=None, lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True, started_at=time.time(), keep=bool(opts.get('keep_work')), fps60=bool(opts.get('fps60')))
+        JOB.update(p=None, lines=['Build request accepted. Preparing the port environment...'], done=False, code=None, failure='', kind=kind, stage='Preparing port environment', frac=None, seq=JOB['seq'] + 1, starting=True, started_at=time.time(), keep=bool(opts.get('keep_work')), fps60=bool(opts.get('fps60')))
 
     def job_log(message):
         line = str(message)
@@ -288,7 +288,7 @@ def start_job(argv, kind='', options=None):
             p = subprocess.Popen(command_to_run, cwd=(HERE.parent if kind == 'repair' else REPO), env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
         except Exception as e:
             with LOCK:
-                JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['starting'] = False; JOB['done'] = True
+                JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['failure'] = str(e); JOB['starting'] = False; JOB['done'] = True
             return
         with LOCK:
             JOB['p'] = p; JOB['starting'] = False
@@ -342,6 +342,9 @@ def start_job(argv, kind='', options=None):
         except Exception:
             pass
         JOB['code'] = p.wait()
+        if JOB['code'] != 0:
+            failure_line = next((line for line in reversed(JOB['lines']) if any(term in line.lower() for term in ('[red]', 'traceback', 'exception', 'error:', 'failed:', 'could not start'))), '')
+            JOB['failure'] = failure_line[-220:] if failure_line else f"Process exited with code {JOB['code']}; see the retained build output for details."
         if JOB['kind'] == 'tools' and JOB['code'] == 0:
             try:
                 JOB['lines'].append('Phone-ready .NET tools: ' + (prebuilt.state() if prebuilt.active() else 'not active; porter-managed fallback remains available'))
@@ -707,7 +710,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
         if u.path == '/api/outputs': return self.j(recent_outputs())
-        if u.path == '/api/summary': return self.j({'running': not JOB['done'], 'kind': JOB['kind'], 'stage': JOB['stage'], 'frac': JOB['frac'], 'code': JOB['code'], 'seq': JOB['seq'], 'started_at': JOB.get('started_at', 0)})
+        if u.path == '/api/summary': return self.j({'running': not JOB['done'], 'kind': JOB['kind'], 'stage': JOB['stage'], 'frac': JOB['frac'], 'code': JOB['code'], 'failure': JOB.get('failure', ''), 'seq': JOB['seq'], 'started_at': JOB.get('started_at', 0)})
         if u.path == '/api/job':
             since = int(q.get('since', ['0'])[0])
             return self.j({'lines': JOB['lines'][since:], 'next': len(JOB['lines']), 'done': JOB['done'], 'code': JOB['code']})
