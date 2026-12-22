@@ -96,7 +96,7 @@ final class NativeUi {
 
     private void resolvePalette() {
         boolean dark = isDarkPalette();
-        BG = dark ? Color.rgb(14, 14, 16) : Color.rgb(245, 245, 247);
+        BG = dark ? Color.rgb(0, 0, 0) : Color.rgb(242, 242, 247);
         SURFACE = dark ? Color.rgb(29, 29, 31) : Color.WHITE;
         SURFACE_2 = dark ? Color.rgb(44, 44, 46) : Color.rgb(242, 242, 247);
         TEXT = dark ? Color.rgb(245, 245, 247) : Color.rgb(29, 29, 31);
@@ -147,7 +147,7 @@ final class NativeUi {
         if (Build.VERSION.SDK_INT >= 26) window.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell = new LinearLayout(activity);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setPadding(dp(20), dp(12), dp(20), dp(10));
+        shell.setPadding(dp(20), dp(8), dp(20), dp(0));
         root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout top = new LinearLayout(activity);
@@ -161,7 +161,7 @@ final class NativeUi {
         shell.addView(top);
 
         pageTitle = text(greeting(), 34, TEXT, true);
-        pageTitle.setLetterSpacing(-.025f);
+        pageTitle.setLetterSpacing(-.035f);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(-1, -2);
         titleLp.topMargin = dp(22);
         shell.addView(pageTitle, titleLp);
@@ -176,7 +176,7 @@ final class NativeUi {
         scroller.setVerticalScrollBarEnabled(false);
         pageHost = new LinearLayout(activity);
         pageHost.setOrientation(LinearLayout.VERTICAL);
-        pageHost.setPadding(0, dp(18), 0, dp(112));
+        pageHost.setPadding(0, dp(20), 0, dp(104));
         scroller.addView(pageHost);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(-1, 0, 1);
         scrollLp.topMargin = dp(2);
@@ -187,7 +187,7 @@ final class NativeUi {
         navContainer.setClipChildren(false);
         navContainer.setClipToPadding(false);
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(72), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        navLp.setMargins(dp(18), 0, dp(18), dp(14));
+        navLp.setMargins(dp(12), 0, dp(12), dp(8));
         root.addView(navContainer, navLp);
 
         navIndicator = new View(activity);
@@ -354,9 +354,12 @@ final class NativeUi {
     private void updateNav() {
         if (nav == null) return;
         final int indicatorToken = ++navAnimationToken;
-        if (navIndicator != null) navIndicator.setBackground(round(tint(BLUE, 0x2E), 16, 0, 0));
+        if (navIndicator != null) navIndicator.setBackground(round(tint(BLUE, 0x22), 16, 0, 0));
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout item = (LinearLayout) nav.getChildAt(i);
+            boolean isSetup = "setup".equals(item.getTag());
+            item.setVisibility(isSetup && setupComplete ? View.GONE : View.VISIBLE);
+            if (item.getVisibility() != View.VISIBLE) continue;
             boolean selected = page.equals(item.getTag());
             NavIcon glyph = (NavIcon) item.getChildAt(0);
             TextView caption = (TextView) item.getChildAt(1);
@@ -432,7 +435,6 @@ final class NativeUi {
         } else if ("setup".equals(id)) {
             pageTitle.setText("Setup");
             pageSubtitle.setText("A quick health check of your build environment.");
-            refreshDoctor();
         } else if ("port".equals(id)) {
             pageTitle.setText("Create a port");
             pageSubtitle.setText("Turn a supported Switch game into an Android app.");
@@ -456,7 +458,7 @@ final class NativeUi {
         addTop(hero, headline, 9);
         addTop(hero, text("Prepare your environment, choose a game, and let nx2android handle the build.", 14, MUTED, false), 8);
         Button start = primary("Start a new port");
-        addTop(hero, start, 17);
+        addAction(hero, start, "Choose a game folder and review its build options before creating an APK.", 17);
         start.setOnClickListener(v -> showPage("port"));
         pageHost.addView(hero);
 
@@ -475,8 +477,6 @@ final class NativeUi {
         outputText = text("Loading completed APKs…", 13, MUTED, false);
         addTop(outputs, outputText, 9);
         pageHost.addView(outputs);
-        loadOutputs();
-        refreshDoctor();
         LinearLayout quick = card();
         quick.addView(text("Quick actions", 17, TEXT, true));
         Button tools = pill("Prepare build tools", false);
@@ -501,8 +501,8 @@ final class NativeUi {
         setupDetails = text("Setup checks are loading.", 13, MUTED, false);
         addTop(overview, setupDetails, 8);
         Button check = primary("Check setup again");
-        addTop(overview, check, 13);
-        check.setOnClickListener(v -> refreshDoctor());
+        addAction(overview, check, "Runs all ten environment checks again and refreshes the results above.", 13);
+        check.setOnClickListener(v -> refreshDoctor(true));
         pageHost.addView(overview);
 
         LinearLayout config = card();
@@ -512,14 +512,14 @@ final class NativeUi {
         output = field("Default output folder");
         addTop(config, keys, 12);
         Button browseKeys = pill("Browse for prod.keys", false);
-        addTop(config, browseKeys, 7);
+        addAction(config, browseKeys, "Select the actual prod.keys file. A filename by itself is not enough.", 7);
         browseKeys.setOnClickListener(v -> activity.pickNativePath("keys", false));
         addTop(config, output, 12);
         Button browseOutput = pill("Choose output folder", false);
-        addTop(config, browseOutput, 7);
+        addAction(config, browseOutput, "Choose where completed APKs should be saved by default.", 7);
         browseOutput.setOnClickListener(v -> activity.pickNativePath("setup_output", true));
         Button save = primary("Save configuration");
-        addTop(config, save, 12);
+        addAction(config, save, "Saves both paths for future builds.", 12);
         save.setOnClickListener(v -> saveConfig());
         pageHost.addView(config);
 
@@ -528,8 +528,8 @@ final class NativeUi {
         addTop(toolchain, text("Install the Android NDK and compiler utilities, or use the ready-made .NET tools to avoid compiling those components on-device.", 13, MUTED, false), 6);
         Button installNdk = primary("Install Android NDK + required tools");
         Button installPrebuilt = pill("Install ready-made .NET tools", false);
-        addTop(toolchain, installNdk, 11);
-        addTop(toolchain, installPrebuilt, 8);
+        addAction(toolchain, installNdk, "Downloads the Android compiler toolchain and required utilities.", 11);
+        addAction(toolchain, installPrebuilt, "Installs ready-made .NET tools matched to the current porter revision.", 8);
         installNdk.setOnClickListener(v -> {
             installNdk.setEnabled(false);
             post("/api/tools", new JSONObject(), r -> {
@@ -552,7 +552,7 @@ final class NativeUi {
         porter.addView(text("Porter updates", 17, TEXT, true));
         addTop(porter, text("Check upstream and install the newest compatible porter revision. Existing exported APKs are kept.", 13, MUTED, false), 6);
         Button updatePorter = primary("Update porter now");
-        addTop(porter, updatePorter, 11);
+        addAction(porter, updatePorter, "Fetches the latest compatible porter and validates the local patches.", 11);
         updatePorter.setOnClickListener(v -> {
             updatePorter.setEnabled(false);
             post("/api/repair", new JSONObject(), r -> {
@@ -567,7 +567,7 @@ final class NativeUi {
         maintenance.addView(text("Storage maintenance", 17, TEXT, true));
         addTop(maintenance, text("Remove temporary build files. Completed APKs and exported game data are preserved.", 13, MUTED, false), 6);
         Button clean = pill("Clean temporary files", false);
-        addTop(maintenance, clean, 10);
+        addAction(maintenance, clean, "Removes temporary files only. Completed APKs and game data are kept.", 10);
         clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
         pageHost.addView(maintenance);
         loadConfig();
@@ -581,7 +581,7 @@ final class NativeUi {
         folder = field("Game folder path");
         addTop(source, folder, 12);
         Button browse = pill("Browse folders", false);
-        addTop(source, browse, 8);
+        addAction(source, browse, "Pick the folder that contains your game files.", 8);
         browse.setOnClickListener(v -> activity.pickNativePath("folder", true));
         pageHost.addView(source);
 
@@ -684,7 +684,7 @@ final class NativeUi {
         addTop(pair, pairHost, 12);
         addTop(pair, pairCode, 8);
         Button pairButton = primary("Pair device");
-        addTop(pair, pairButton, 12);
+        addAction(pair, pairButton, "Uses the pairing code shown in Android Wireless debugging.", 12);
         pairButton.setOnClickListener(v -> adbAction("pair"));
         pageHost.addView(pair);
 
@@ -695,9 +695,9 @@ final class NativeUi {
         Button connectButton = pill("Connect now", false);
         Button autoButton = pill("Reconnect automatically", false);
         Button forgetButton = pill("Forget paired device", false);
-        addTop(connect, connectButton, 9);
-        addTop(connect, autoButton, 8);
-        addTop(connect, forgetButton, 8);
+        addAction(connect, connectButton, "Connects to the paired device using its connection port.", 9);
+        addAction(connect, autoButton, "Reconnects to the saved device when Wireless debugging is available.", 8);
+        addAction(connect, forgetButton, "Clears the saved pairing so automatic reconnection stops.", 8);
         connectButton.setOnClickListener(v -> adbAction("connect"));
         autoButton.setOnClickListener(v -> adbAction("auto"));
         forgetButton.setOnClickListener(v -> adbAction("forget"));
@@ -708,7 +708,7 @@ final class NativeUi {
         deviceStatus = text("Checking connection…", 14, MUTED, false);
         addTop(status, deviceStatus, 8);
         Button refresh = pill("Refresh devices", false);
-        addTop(status, refresh, 10);
+        addAction(status, refresh, "Checks the current ADB connection state.", 10);
         refresh.setOnClickListener(v -> refreshDevices());
         deviceOutput = text("", 12, MUTED, false);
         addTop(status, deviceOutput, 8);
@@ -770,7 +770,7 @@ final class NativeUi {
         buildProgress.setMax(1000);
         addTop(progress, buildProgress, 8);
         Button cancel = pill("Cancel task", false);
-        addTop(progress, cancel, 12);
+        addAction(progress, cancel, "Stops the active task. Completed output files are left untouched.", 12);
         cancel.setOnClickListener(v -> post("/api/cancel", new JSONObject(), r -> toast(r.optString("msg", "Cancellation requested"))));
         pageHost.addView(progress);
 
@@ -805,13 +805,13 @@ final class NativeUi {
         outputText = text("Loading…", 13, MUTED, false);
         addTop(files, outputText, 8);
         Button installButton = pill("Install latest APK", false);
-        addTop(files, installButton, 10);
+        addAction(files, installButton, "Opens Android’s package installer for the latest completed APK.", 10);
         installButton.setOnClickListener(v -> {
             if (apkPath.isEmpty()) toast("No APK path available yet");
             else activity.installNativeApk(apkPath);
         });
         Button transfer = pill("Transfer game data with Shizuku", false);
-        addTop(files, transfer, 8);
+        addAction(files, transfer, "Copies the finished game data into Android/data using Shizuku.", 8);
         transfer.setOnClickListener(v -> {
             if (dataPath.isEmpty()) toast("No data pack path available yet");
             else activity.installNativeData(dataPath, dataPackage);
@@ -825,8 +825,10 @@ final class NativeUi {
         loadOutputs();
     }
 
-    private void refreshDoctor() {
-        get("/api/doctor", r -> {
+    private void refreshDoctor() { refreshDoctor(false); }
+
+    private void refreshDoctor(boolean force) {
+        get(force ? "/api/doctor?refresh=1" : "/api/doctor", r -> {
             if (r.optBoolean("pending")) {
                 if (healthText != null) healthText.setText("Checking build environment…");
                 if (setupSummary != null) setupSummary.setText("Checking installed components…");
@@ -860,6 +862,7 @@ final class NativeUi {
             if (complete != setupComplete) {
                 setupComplete = complete;
                 savePreference("setup_complete", complete);
+                updateNav();
             }
             if (setupEntry != null) setupEntry.setVisibility(complete ? View.GONE : View.VISIBLE);
             String state = complete ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
@@ -969,7 +972,7 @@ final class NativeUi {
                 toast("No Android profile is available. Enable Experimental to attempt this port.");
                 return;
             }
-            if (checked.optBoolean("derived")) {
+            if (checked.optBoolean("derived") && preferences.getBoolean("confirm_mismatch", true)) {
                 new android.app.AlertDialog.Builder(activity)
                         .setTitle("Version mismatch")
                         .setMessage("This game version does not exactly match the tested profile. Some version-specific fixes may be missing. Continue?")
@@ -1004,7 +1007,7 @@ final class NativeUi {
             });
         }
         if (portOutput != null) portOutput.setText(p.getString("port_output", preferences.getString("default_output", "")));
-        if (jobs != null) jobs.setText(p.getString("jobs", preferences.getString("default_jobs", "2")));
+        if (jobs != null) jobs.setText(p.getString("jobs", preferences.getString("default_jobs", "3")));
         if (vulkan != null) vulkan.setText(p.getString("vulkan", ""));
         if (touch != null) touch.setChecked(p.getBoolean("touch", false));
         if (fps60 != null) fps60.setChecked(p.getBoolean("fps60", false));
@@ -1248,7 +1251,7 @@ final class NativeUi {
         addItem(g, rowText("Parallel jobs", "How many compile tasks can run at once. Higher values may finish faster but use more RAM. Used for each new port."));
         EditText defaultJobs = field("Parallel jobs");
         defaultJobs.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        defaultJobs.setText(preferences.getString("default_jobs", "2"));
+        defaultJobs.setText(preferences.getString("default_jobs", "3"));
         addItem(g, defaultJobs);
         addItem(g, rowText("Default output folder", "Where completed APKs are saved by default. Leave empty to use the app's standard output location."));
         defaultOutputPath = field("Default output folder (optional)");
@@ -1517,9 +1520,9 @@ final class NativeUi {
         LinearLayout v = new LinearLayout(activity);
         v.setOrientation(LinearLayout.VERTICAL);
         int inset = compactMode ? 15 : 19;
-        v.setPadding(dp(inset), dp(compactMode ? 14 : 18), dp(inset), dp(compactMode ? 14 : 18));
-        v.setBackground(round(SURFACE, 16, isDarkPalette() ? 0 : 0xFFE4E4E8, 1));
-        v.setElevation(0f);
+        v.setPadding(dp(inset), dp(compactMode ? 15 : 20), dp(inset), dp(compactMode ? 15 : 20));
+        v.setBackground(round(SURFACE, 20, 0, 0));
+        v.setElevation(isDarkPalette() ? 0f : dp(.5f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(13);
         v.setLayoutParams(lp);
@@ -1578,9 +1581,9 @@ final class NativeUi {
     private Button pill(String label, boolean primary) {
         Button b = new Button(activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(44));
+        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(48));
         b.setElevation(0f); b.setStateListAnimator(null);
-        addButtonFeedback(b, primary ? CORAL : tint(BLUE, 0x24), 13);
+        addButtonFeedback(b, primary ? CORAL : SURFACE_2, 13);
         return b;
     }
     private GradientDrawable round(int color, int radius, int stroke, int strokeDp) {
@@ -1592,10 +1595,21 @@ final class NativeUi {
     private android.graphics.drawable.Drawable dockBackground() {
         GradientDrawable d = new GradientDrawable();
         d.setColor(SURFACE);
-        d.setCornerRadius(dp(24));
-        if (!isDarkPalette()) d.setStroke(dp(1), 0xFFE2E2E7);
+        float r = dp(22);
+        d.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
+        if (!isDarkPalette()) d.setStroke(dp(1), 0xFFE5E5EA);
         return d;
     }
+    private void addAction(LinearLayout parent, Button button, String explanation, int margin) {
+        LinearLayout block = new LinearLayout(activity);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        TextView detail = text(explanation, 12, MUTED, false);
+        detail.setPadding(dp(4), dp(5), dp(4), 0);
+        block.addView(detail, new LinearLayout.LayoutParams(-1, -2));
+        addTop(parent, block, margin);
+    }
+
     private void addTop(LinearLayout parent, View child, int margin) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(margin); parent.addView(child, lp);
