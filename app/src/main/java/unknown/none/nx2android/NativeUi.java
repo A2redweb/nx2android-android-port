@@ -156,6 +156,7 @@ final class NativeUi {
         brandView.setLetterSpacing(-.02f);
         top.addView(brandView, new LinearLayout.LayoutParams(0, -2, 1));
         Button settings = pill("Settings", false);
+        settings.setContentDescription("Open app settings and porting defaults");
         settings.setOnClickListener(v -> showSettings());
         top.addView(settings);
         shell.addView(top);
@@ -379,13 +380,21 @@ final class NativeUi {
                         .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)).start();
             }
         }
-        if (navIndicator != null && nav != null) {
+        boolean hasVisibleSelection = false;
+        for (int i = 0; i < nav.getChildCount(); i++) {
+            View item = nav.getChildAt(i);
+            if (item.getVisibility() == View.VISIBLE && page.equals(item.getTag())) { hasVisibleSelection = true; break; }
+        }
+        if (navIndicator != null) navIndicator.setVisibility(hasVisibleSelection ? View.VISIBLE : View.GONE);
+        if (navIndicator != null && nav != null && hasVisibleSelection) {
             nav.post(() -> {
                 if (indicatorToken != navAnimationToken || nav.getChildCount() == 0 || nav.getWidth() == 0) return;
-                int index = 0;
+                int index = -1;
                 for (int i = 0; i < nav.getChildCount(); i++) {
-                    if (page.equals(nav.getChildAt(i).getTag())) { index = i; break; }
+                    View candidate = nav.getChildAt(i);
+                    if (candidate.getVisibility() == View.VISIBLE && page.equals(candidate.getTag())) { index = i; break; }
                 }
+                if (index < 0) return;
                 View selectedItem = nav.getChildAt(index);
                 if (selectedItem == null || selectedItem.getWidth() == 0) return;
                 float target = nav.getLeft() + selectedItem.getLeft() + dp(4);
@@ -480,7 +489,7 @@ final class NativeUi {
         LinearLayout quick = card();
         quick.addView(text("Quick actions", 17, TEXT, true));
         Button tools = pill("Prepare build tools", false);
-        addTop(quick, tools, 10);
+        addAction(quick, tools, "Checks and installs missing build dependencies before you start a port.", 10);
         tools.setOnClickListener(v -> post("/api/tools", new JSONObject(), result -> {
             if (result.optBoolean("started")) { toast("Preparing build tools"); showPage("activity"); }
             else toast("A task is already running");
@@ -644,7 +653,7 @@ final class NativeUi {
         addTop(buildOptions, text("Output folder", 13, TEXT, true), 12);
         addTop(buildOptions, portOutput, 6);
         Button browsePortOutput = pill("Choose output folder", false);
-        addTop(buildOptions, browsePortOutput, 7);
+        addAction(buildOptions, browsePortOutput, "Select a different destination for this port only.", 7);
         browsePortOutput.setOnClickListener(v -> activity.pickNativePath("port_output", true));
         advancedBody.addView(buildOptions);
 
@@ -656,7 +665,7 @@ final class NativeUi {
         addTop(advancedBody, text("Uses a custom Vulkan driver library for this port instead of the device default. Leave empty unless you need a specific driver.", 13, MUTED, false), 5);
         addTop(advancedBody, vulkan, 8);
         Button browseVulkan = pill("Choose Vulkan driver (.so or .zip)", false);
-        addTop(advancedBody, browseVulkan, 7);
+        addAction(advancedBody, browseVulkan, "Select a compatible driver file. Leave this unchanged to use the device default.", 7);
         browseVulkan.setOnClickListener(v -> activity.pickNativePath("vulkan", false));
         addTop(advancedBody, text("Compatibility", 14, TEXT, true), 9);
         advancedBody.addView(checkRow(experimental, "Allows unsupported or experimental game profiles. Compatibility and stability are not guaranteed."));
@@ -669,7 +678,7 @@ final class NativeUi {
         action.addView(text("Ready when you are", 17, TEXT, true));
         action.addView(text("The build runs in the background and keeps its output files after completion.", 13, MUTED, false));
         Button go = primary("Inspect and start port");
-        addTop(action, go, 14);
+        addAction(action, go, "Checks the selected game folder first, then starts the build if it passes validation.", 14);
         go.setOnClickListener(v -> startPort());
         pageHost.addView(action);
         restoreDraft();
@@ -1245,6 +1254,7 @@ final class NativeUi {
         addItem(g, rowText("Build environment", "Review dependencies, update the porter, manage storage, and edit game paths."));
         Button environment = pill("Open environment setup", false);
         addItem(g, environment);
+        addItem(g, text("Opens dependency checks, tool installation, porter updates, and storage maintenance.", 12, MUTED, false));
         environment.setOnClickListener(v -> { dialog.dismiss(); showPage("setup"); });
 
         g = sectionGroup(body, "Porting defaults");
@@ -1259,11 +1269,13 @@ final class NativeUi {
         addItem(g, defaultOutputPath);
         Button browseDefaultOutput = pill("Choose default output folder", false);
         addItem(g, browseDefaultOutput);
+        addItem(g, text("Choose the folder used when a new port does not specify its own output location.", 12, MUTED, false));
         browseDefaultOutput.setOnClickListener(v -> activity.pickNativePath("default_output", true));
         addSwitch(g, "Keep build files after completion", "Preserves temporary source and intermediate files for troubleshooting. Uses more storage.", preferences.getBoolean("default_keep_work", false), value -> savePreference("default_keep_work", value));
         addSwitch(g, "Confirm version-mismatch builds", "Shows a warning before continuing when the selected profile does not match the detected game version.", preferences.getBoolean("confirm_mismatch", true), value -> savePreference("confirm_mismatch", value));
         Button saveDefaults = primary("Save porting defaults");
         addItem(g, saveDefaults);
+        addItem(g, text("Applies the selected defaults to future ports. Existing exports are not changed.", 12, MUTED, false));
         saveDefaults.setOnClickListener(v -> {
             try {
                 int count = Integer.parseInt(defaultJobs.getText().toString().trim());
@@ -1283,7 +1295,9 @@ final class NativeUi {
         Button test = pill("Test Shizuku access", false);
         Button open = pill("Open Shizuku", false);
         addItem(g, test);
+        addItem(g, text("Checks whether Shizuku can grant the access needed for Android/data transfers.", 12, MUTED, false));
         addItem(g, open);
+        addItem(g, text("Opens the Shizuku app so you can start or manage its service.", 12, MUTED, false));
         test.setOnClickListener(v -> activity.runNativeShizukuTest());
         open.setOnClickListener(v -> activity.openShizuku());
 
@@ -1291,6 +1305,7 @@ final class NativeUi {
         addItem(g, rowText("nx2android", "Native Android interface · Local porter service"));
         Button reset = pill("Reset appearance settings", false);
         addItem(g, reset);
+        addItem(g, text("Restores the theme, accent, spacing, motion, and haptic preferences to their defaults.", 12, MUTED, false));
         reset.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
                 .setTitle("Reset appearance?")
                 .setMessage("Theme, accent and interface preferences return to defaults. Porting settings stay unchanged.")
@@ -1559,6 +1574,7 @@ final class NativeUi {
         button.setOnTouchListener((view, event) -> {
             if (reduceMotion || !view.isEnabled()) return false;
             if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 view.animate().cancel();
                 view.animate().scaleX(.965f).scaleY(.965f).setDuration(90)
                         .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
