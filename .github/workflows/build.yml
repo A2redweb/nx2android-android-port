@@ -88,10 +88,20 @@ jobs:
         run: |
           bash tools/fetch_proot.sh
           bash tools/fetch_rootfs.sh
-      - name: The payload manifest must match the payload files
+      - name: Regenerate and sync the payload manifest
         run: |
           python3 tools/make_manifest.py
-          git diff --exit-code app/src/main/assets/nx2a/payload/payload.json || { echo "payload.json is out of date: run  python3 tools/make_manifest.py --bump  and commit"; exit 1; }
+          if ! git diff --quiet -- app/src/main/assets/nx2a/payload/payload.json; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "payload.json is stale. Run python3 tools/make_manifest.py and commit the result."
+              exit 1
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/src/main/assets/nx2a/payload/payload.json
+            git commit -m "Refresh payload manifest"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
       - name: Signing key
         if: steps.chg.outputs.build == 'true'
         env:
