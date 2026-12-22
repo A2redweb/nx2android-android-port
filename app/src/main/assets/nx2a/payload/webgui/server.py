@@ -112,19 +112,30 @@ def check_required_key(key_name):
         return {'ok': False, 'status': 'missing_file', 'message': f'The configured prod.keys file cannot be found: {path}. Re-select it in Setup.'}
     if not os.access(path, os.R_OK):
         return {'ok': False, 'status': 'unreadable', 'message': 'The configured prod.keys file exists but nx2android cannot read it. Re-select the file and check its access permissions.'}
+    value_state = 'missing'
     try:
         with path.open('r', encoding='utf-8-sig', errors='replace') as stream:
-            found = any(
-                line.split('=', 1)[0].strip().casefold() == key_name.casefold()
-                and len(line.split('=', 1)) == 2
-                and bool(line.split('=', 1)[1].strip())
-                for line in stream
-            )
+            for line in stream:
+                parts = re.split('[=,]', line, maxsplit=1)
+                if parts[0].strip().casefold() != key_name.casefold() or len(parts) != 2:
+                    continue
+                value = parts[1].strip()
+                if not value:
+                    value_state = 'empty'
+                elif not re.fullmatch(r'[0-9a-fA-F]{32}', value):
+                    value_state = 'malformed'
+                else:
+                    value_state = 'valid_format'
+                break
     except OSError as error:
         return {'ok': False, 'status': 'unreadable', 'message': f'Could not read the configured prod.keys file: {error}'}
-    if not found:
-        return {'ok': False, 'status': 'key_missing', 'message': f'The configured prod.keys file does not contain {key_name}. nx2android cannot generate or supply console keys. Configure a complete, valid key set from your own console, then run this check again.'}
-    return {'ok': True, 'status': 'present', 'message': f'{key_name} is present in the configured prod.keys file. This confirms the entry exists, not that its value is valid for the selected game files.'}
+    if value_state == 'missing':
+        return {'ok': False, 'status': 'key_missing', 'message': f'The configured prod.keys file does not contain {key_name}. Check that the selected file is the complete key set from your own console.'}
+    if value_state == 'empty':
+        return {'ok': False, 'status': 'key_empty', 'message': f'{key_name} is present but has no value. Check your own prod.keys file.'}
+    if value_state == 'malformed':
+        return {'ok': False, 'status': 'key_malformed', 'message': f'{key_name} is present, but its value is not a 32-character hexadecimal key. Check the integrity of your own prod.keys file.'}
+    return {'ok': True, 'status': 'valid_format', 'message': f'{key_name} is present and has the expected text format. This cannot prove that its value matches the encrypted game files.'}
 
 
 def job_env(prebuilt_env=None):
@@ -629,6 +640,9 @@ def check_game_folder(folder):
 def build_port_args(o):
     o = dict(o, folder=check_game_folder(o.get('folder')))
     a = ['port', o['folder'], '--progress', 'json']
+    configured_keys = cfg().get('keys', '')
+    if configured_keys:
+        a += ['--keys', norm_keys_path(configured_keys)]
     out = o.get('out') or ('' if cfg().get('out') else DEFAULT_OUT)
     if out: a += ['-o', out]
     if o.get('app_name'): a += ['--app-name', o['app_name']]
