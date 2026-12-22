@@ -1296,18 +1296,9 @@ final class NativeUi {
         if (lastBuildPrettyOutput.length() > 20000) lastBuildPrettyOutput = lastBuildPrettyOutput.substring(lastBuildPrettyOutput.length() - 14000);
         if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
         if (r.optBoolean("done")) {
-            lastBuildOutput = "";
-            lastBuildPrettyOutput = "";
-            if (buildLog != null) buildLog.setText("Build steps will appear here when a task starts.");
-            if (currentTaskCard != null) currentTaskCard.setVisibility(View.GONE);
-            if (buildStage != null) buildStage.setText("No active task");
-            if (buildElapsed != null) buildElapsed.setText("Elapsed: —");
-            if (buildFiles != null) {
-                buildFiles.setText("Files processed: —");
-                buildFiles.setVisibility(View.GONE);
-            }
-            if (buildPercent != null) buildPercent.setText("—");
-            if (buildProgress != null) buildProgress.setProgress(0);
+            int code = r.optInt("code", 0);
+            appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
+            if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
         }
     }
 
@@ -1327,16 +1318,14 @@ final class NativeUi {
     private void updateSummary(JSONObject r) {
         if (buildStage == null) return;
         boolean running = r.optBoolean("running");
-        if (currentTaskCard != null) currentTaskCard.setVisibility(running ? View.VISIBLE : View.GONE);
+        String kind = r.optString("kind", "");
+        if (currentTaskCard != null) currentTaskCard.setVisibility(running || !kind.isEmpty() ? View.VISIBLE : View.GONE);
         if (!running) {
-            buildStage.setText("No active task");
-            if (buildElapsed != null) buildElapsed.setText("Elapsed: —");
-            if (buildPercent != null) buildPercent.setText("—");
-            if (buildProgress != null) buildProgress.setProgress(0);
-            if (buildFiles != null) {
-                buildFiles.setText("Files processed: —");
-                buildFiles.setVisibility(View.GONE);
-            }
+            int code = r.optInt("code", 0);
+            buildStage.setText(kind.isEmpty() ? "No recent task" : (code == 0 ? "Task completed" : "Task failed · exit code " + code));
+            if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
+            if (buildPercent != null) buildPercent.setText(code == 0 ? "Complete" : "Failed");
+            if (buildProgress != null) buildProgress.setProgress(code == 0 ? 1000 : 0);
             return;
         }
         if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
