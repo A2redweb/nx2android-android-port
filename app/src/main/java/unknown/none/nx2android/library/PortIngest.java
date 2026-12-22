@@ -2,6 +2,10 @@ package unknown.none.nx2android.library;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Pulls finished APKs from the porter's output folder into the library.
@@ -65,8 +69,10 @@ public final class PortIngest {
     private void ingestOne(File apk, Report r, String fallbackTitle, String fallbackPackage) {
         try {
             ApkInfo info = reader.read(apk);
+            ApkInfo pack = readDataPackInfo(apk);
             String packageName = info == null ? "" : info.packageName;
             if (packageName == null || packageName.trim().isEmpty()) packageName = fallbackPackage;
+            if (packageName == null || packageName.trim().isEmpty()) packageName = pack == null ? "" : pack.packageName;
             if (packageName == null || packageName.trim().isEmpty()) { r.skipped++; return; }
             String sha = LibraryStore.sha256(apk);
             if (manager.hasSha(sha)) { r.alreadyPresent++; return; }
@@ -74,14 +80,45 @@ public final class PortIngest {
             String filename = apk.getName();
             String derivedTitle = filename.substring(0, filename.length() - 4);
             String title = info != null && info.title != null && !info.title.trim().isEmpty()
-                    ? info.title : (fallbackTitle == null || fallbackTitle.trim().isEmpty() ? derivedTitle : fallbackTitle);
+                    ? info.title : (fallbackTitle != null && !fallbackTitle.trim().isEmpty()
+                    ? fallbackTitle : (pack != null && pack.title != null && !pack.title.trim().isEmpty() ? pack.title : derivedTitle));
+            String versionName = info != null && info.versionName != null ? info.versionName
+                    : (pack == null || pack.versionName == null ? "" : pack.versionName);
             LibraryManager.AddResult res = manager.addFromPortOutput(apk, id, title, packageName,
-                    info == null || info.versionName == null ? "" : info.versionName,
-                    info == null || info.versionCode == null ? "" : info.versionCode);
+                    versionName, info == null || info.versionCode == null ? "" : info.versionCode);
             if (res.added) r.added++; else r.skipped++;
         } catch (Exception e) {
             // Library ingestion is best-effort and must never fail a completed port.
             r.skipped++;
         }
+    }
+
+    /**
+     * The sibling data pack records the exact title and package used to build the APK.
+     * It lets the Library recover ports made before the archive-metadata fallback existed.
+     */
+    private ApkInfo readDataPackInfo(File apk) {
+        try {
+            String filename = apk.getName();
+            if (filename.length() <= 4) return null;
+            String stem = filename.substring(0, filename.length() - 4);
+            File marker = new File(new File(apk.getParentFile(), stem + "-data"), "nx2a-data.json");
+            if (!marker.isFile()) return null;
+            String json = new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8);
+            String title = jsonString(json, "name");
+            String packageName = jsonString(json, "package");
+            String version = jsonString(json, "display");
+            if ((title == null || title.isEmpty()) && (packageName == null || packageName.isEmpty())) return null;
+            return new ApkInfo(title, packageName, version, "");
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private String jsonString(String json, String key) {
+        Matcher matcher = Pattern.compile("\\"" + Pattern.quote(key) + "\\"\\s*:\\s*\\"((?:\\\\\\\\.|[^\\"\\\\])*)\\"").matcher(json);
+        if (!matcher.find()) return null;
+        return matcher.group(1).replace("\\\\n", "\n").replace("\\\\r", "\r")
+                .replace("\\\\t", "\t").replace("\\\\"", "\"").replace("\\\\\\\\", "\\\\");
     }
 }
