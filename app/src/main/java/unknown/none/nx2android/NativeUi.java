@@ -65,6 +65,7 @@ final class NativeUi {
     private TextView pageSubtitle;
     private String page = "home";
     private TextView brandView;
+    private Button settingsButton;
     private final Runnable doctorPoll = this::refreshDoctor;
     private EditText folder, appName, packageName, jobs, vulkan, output, keys, portOutput, defaultOutputPath;
     private CheckBox customIdentity;
@@ -129,6 +130,10 @@ final class NativeUi {
         if (root == null) return;
         root.setBackgroundColor(BG);
         if (brandView != null) brandView.setTextColor(TEXT);
+        if (settingsButton != null) {
+            settingsButton.setTextColor(TEXT);
+            settingsButton.setBackground(round(SURFACE_2, 12, isDarkPalette() ? 0 : 0xFFE2E2E7, 1));
+        }
         if (pageTitle != null) pageTitle.setTextColor(TEXT);
         if (pageSubtitle != null) pageSubtitle.setTextColor(MUTED);
         if (navContainer != null) navContainer.setBackground(dockBackground());
@@ -156,10 +161,19 @@ final class NativeUi {
         brandView = text("nx2android", 17, TEXT, true);
         brandView.setLetterSpacing(-.02f);
         top.addView(brandView, new LinearLayout.LayoutParams(0, -2, 1));
-        Button settings = pill("Settings", false);
-        settings.setContentDescription("Open app settings and porting defaults");
-        settings.setOnClickListener(v -> showSettings());
-        top.addView(settings);
+        settingsButton = new Button(activity);
+        settingsButton.setText("Settings");
+        settingsButton.setAllCaps(false);
+        settingsButton.setTextSize(14);
+        settingsButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        settingsButton.setTextColor(TEXT);
+        settingsButton.setMinHeight(dp(42));
+        settingsButton.setPadding(dp(14), dp(7), dp(14), dp(7));
+        settingsButton.setBackground(round(SURFACE_2, 12, isDarkPalette() ? 0 : 0xFFE2E2E7, 1));
+        settingsButton.setStateListAnimator(null);
+        settingsButton.setContentDescription("Open app settings and porting defaults");
+        settingsButton.setOnClickListener(v -> showSettings());
+        top.addView(settingsButton);
         shell.addView(top);
 
         pageTitle = text(greeting(), 34, TEXT, true);
@@ -209,9 +223,9 @@ final class NativeUi {
         navContainer.addView(nav, new FrameLayout.LayoutParams(-1, -1));
         addNav("home", "Home");
         addNav("setup", "Setup");
-        addNav("port", "Port");
-        addNav("activity", "Activity");
-        addNav("device", "Device");
+        addNav("port", "New port");
+        addNav("activity", "Builds");
+        addNav("device", "Devices");
         showPage("home");
         refreshHome();
         startPolling();
@@ -359,9 +373,7 @@ final class NativeUi {
         if (navIndicator != null) navIndicator.setBackground(round(tint(BLUE, 0x22), 16, 0, 0));
         for (int i = 0; i < nav.getChildCount(); i++) {
             LinearLayout item = (LinearLayout) nav.getChildAt(i);
-            boolean isSetup = "setup".equals(item.getTag());
-            item.setVisibility(isSetup && setupComplete ? View.GONE : View.VISIBLE);
-            if (item.getVisibility() != View.VISIBLE) continue;
+            item.setVisibility(View.VISIBLE);
             boolean selected = page.equals(item.getTag());
             NavIcon glyph = (NavIcon) item.getChildAt(0);
             TextView caption = (TextView) item.getChildAt(1);
@@ -446,14 +458,14 @@ final class NativeUi {
             pageTitle.setText("Setup");
             pageSubtitle.setText("A quick health check of your build environment.");
         } else if ("port".equals(id)) {
-            pageTitle.setText("Create a port");
-            pageSubtitle.setText("Turn a supported Switch game into an Android app.");
+            pageTitle.setText("New port");
+            pageSubtitle.setText("Choose a game folder and configure its Android build.");
         } else if ("device".equals(id)) {
-            pageTitle.setText("Device");
-            pageSubtitle.setText("Wireless debugging and Android data transfer.");
+            pageTitle.setText("Devices");
+            pageSubtitle.setText("Connect your phone and manage game data transfers.");
         } else {
-            pageTitle.setText("Activity");
-            pageSubtitle.setText("Build progress, logs, and completed files.");
+            pageTitle.setText("Builds");
+            pageSubtitle.setText("Track progress, inspect logs, and manage finished exports.");
             refreshActivity();
         }
     }
@@ -476,9 +488,9 @@ final class NativeUi {
         status.addView(text("Build environment", 17, TEXT, true));
         healthText = text("Checking your setup…", 13, MUTED, false);
         addTop(status, healthText, 7);
-        setupEntry = pill("Finish setup", false);
+        setupEntry = pill(setupComplete ? "Review setup" : "Finish setup", false);
         addTop(status, setupEntry, 13);
-        setupEntry.setVisibility(setupComplete ? View.GONE : View.VISIBLE);
+        setupEntry.setVisibility(View.VISIBLE);
         setupEntry.setOnClickListener(v -> showPage("setup"));
         pageHost.addView(status);
 
@@ -535,9 +547,9 @@ final class NativeUi {
 
         LinearLayout toolchain = card();
         toolchain.addView(text("Install build dependencies", 17, TEXT, true));
-        addTop(toolchain, text("Install the Android NDK and compiler utilities, or use the ready-made .NET tools to avoid compiling those components on-device.", 13, MUTED, false), 6);
-        Button installNdk = primary("Install Android NDK + required tools");
-        Button installPrebuilt = pill("Install ready-made .NET tools", false);
+        addTop(toolchain, text("The Android NDK builds native components. The phone-ready .NET tools handle the porter’s .NET utilities. Both are prepared automatically on first launch and can be repaired here.", 13, MUTED, false), 6);
+        Button installNdk = primary("Install Android NDK and build tools");
+        Button installPrebuilt = pill("Install .NET tools", false);
         addAction(toolchain, installNdk, "Downloads the Android compiler toolchain and required utilities.", 11);
         addAction(toolchain, installPrebuilt, "Installs ready-made .NET tools matched to the current porter revision.", 8);
         installNdk.setOnClickListener(v -> {
@@ -880,7 +892,10 @@ final class NativeUi {
                 savePreference("setup_complete", complete);
                 updateNav();
             }
-            if (setupEntry != null) setupEntry.setVisibility(complete ? View.GONE : View.VISIBLE);
+            if (setupEntry != null) {
+                setupEntry.setVisibility(View.VISIBLE);
+                setupEntry.setText(complete ? "Review setup" : "Finish setup");
+            }
             String state = complete ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
             String summary = good + " of " + checks.length() + " checks passing";
             if (healthText != null) healthText.setText(state + "\n" + summary);
@@ -1630,8 +1645,8 @@ final class NativeUi {
     }
     private Button pill(String label, boolean primary) {
         Button b = new Button(activity);
-        b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(48));
+        b.setText(label); b.setAllCaps(false); b.setTextSize(15); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setTextColor(primary ? Color.WHITE : TEXT); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(48));
         b.setElevation(0f); b.setStateListAnimator(null);
         addButtonFeedback(b, primary ? CORAL : SURFACE_2, 13);
         return b;
