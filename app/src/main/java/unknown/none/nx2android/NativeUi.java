@@ -88,6 +88,7 @@ final class NativeUi {
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
     private TextView buildStage, buildPercent, buildElapsed, buildFiles, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
     private ProgressBar setupProgress;
+    private LinearLayout setupCheckList;
     private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
     private View currentTaskCard;
@@ -575,12 +576,10 @@ final class NativeUi {
         setupDetails.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         setupDetails.setLineSpacing(dp(3), 1f);
         addTop(workspace, setupDetails, 10);
-
-        if (firstRun) {
-            addTop(workspace, setupStep("1", "Android NDK", "Native compiler tools used during a build."), 15);
-            addTop(workspace, setupStep("2", ".NET tools", "Phone-ready utilities required by the porter."), 12);
-            addTop(workspace, setupStep("3", "System components", "The remaining dependencies and permissions."), 12);
-        }
+        setupCheckList = new LinearLayout(activity);
+        setupCheckList.setOrientation(LinearLayout.VERTICAL);
+        setupCheckList.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        addTop(workspace, setupCheckList, 8);
         Button check = pill("Check environment", false);
         addAction(workspace, check, "Refreshes all ten environment checks without reinstalling anything.", 10);
         check.setOnClickListener(v -> refreshDoctor(true));
@@ -662,6 +661,33 @@ final class NativeUi {
 
         loadConfig();
         refreshDoctor();
+    }
+
+    private View setupCheckRow(String name, String state, int color, String semanticState) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(44));
+        row.setPadding(dp(4), dp(5), dp(4), dp(5));
+
+        TextView marker = text("ready".equals(semanticState) ? "✓"
+                : "required".equals(semanticState) ? "!" : "○", 17, color, true);
+        marker.setGravity(Gravity.CENTER);
+        marker.setContentDescription("Status: " + semanticState);
+        row.addView(marker, new LinearLayout.LayoutParams(dp(28), -2));
+
+        TextView label = text(name, 15, TEXT, false);
+        label.setMaxLines(3);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(0, -2, 1);
+        labelLp.leftMargin = dp(8);
+        row.addView(label, labelLp);
+
+        TextView status = text(state, 13, color, true);
+        status.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        status.setMaxLines(2);
+        row.addView(status, new LinearLayout.LayoutParams(-2, -2));
+        row.setContentDescription(name + ". " + state);
+        row.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        return row;
     }
 
     private LinearLayout setupStep(String number, String title, String detail) {
@@ -1237,17 +1263,19 @@ final class NativeUi {
                 return;
             }
             int good = 0, required = 0, missing = 0;
-            StringBuilder details = new StringBuilder();
+            if (setupCheckList != null) setupCheckList.removeAllViews();
             for (int i=0;i<checks.length();i++) {
                 JSONObject c = checks.optJSONObject(i);
                 if (c == null) continue;
                 boolean ok = c.optBoolean("ok"), req = c.optBoolean("required");
                 if (ok) good++;
                 if (req) { required++; if (!ok) missing++; }
-                details.append(ok ? "✓  " : req ? "•  " : "○  ")
-                        .append(c.optString("name"))
-                        .append(ok ? "  ·  Ready" : req ? "  ·  Needs attention" : "  ·  Optional")
-                        .append("\n");
+                if (setupCheckList != null) {
+                    String checkName = c.optString("name", "Environment check");
+                    String checkState = ok ? "Ready" : req ? "Needs attention" : "Optional";
+                    setupCheckList.addView(setupCheckRow(checkName, checkState,
+                            ok ? GREEN : req ? RED : MUTED, ok ? "ready" : req ? "required" : "optional"));
+                }
             }
             int pct = checks.length() == 0 ? 0 : (int)(1000L * good / checks.length());
             boolean complete = checks.length() > 0 && missing == 0;
@@ -1265,7 +1293,9 @@ final class NativeUi {
                 setupProgress.setIndeterminate(false);
                 setupProgress.setProgress(pct);
             }
-            if (setupDetails != null) setupDetails.setText(details.toString());
+            if (setupDetails != null) setupDetails.setText(missing == 0
+                    ? "All required components are ready. Optional checks can be reviewed below."
+                    : "Resolve the required items marked Needs attention. Optional items can be skipped.");
         });
     }
 
