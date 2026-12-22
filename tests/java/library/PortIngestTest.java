@@ -61,8 +61,8 @@ public class PortIngestTest {
         File sourceFolder = new File(base, "original-game-source");
         sourceFolder.mkdirs();
         ingest.ingest(new File(out, "Zelda_build/zelda.apk"), "Zelda", "com.nintendo.zelda", sourceFolder);
-        check("existing Library entry remembers its source folder",
-                lm.list().stream().anyMatch(g -> g.title.equals("Zelda") && g.sourcePath.equals(sourceFolder.getAbsolutePath())));
+        check("Library does not retain an original dump folder dependency",
+                lm.list().stream().anyMatch(g -> g.title.equals("Zelda") && g.sourcePath.isEmpty()));
 
         PortIngest.Report r2 = ingest.scan(out);
         check("second scan adds nothing", r2.added == 0);
