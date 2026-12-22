@@ -956,13 +956,14 @@ you are.", 29, TEXT, true);
             }
             int pct = checks.length() == 0 ? 0 : (int)(1000L * good / checks.length());
             boolean complete = checks.length() > 0 && missing == 0;
+            boolean justCompleted = complete && !setupComplete;
             if (complete != setupComplete) {
                 setupComplete = complete;
                 savePreference("setup_complete", complete);
                 updateNav();
             }
             if (setupEntry != null) setupEntry.setVisibility(complete ? View.GONE : View.VISIBLE);
-            if (complete && "setup".equals(page)) showPage("home");
+            if (justCompleted && "setup".equals(page)) showPage("home");
             String state = complete ? "Setup complete" : missing + " required component" + (missing == 1 ? " needs" : "s need") + " attention";
             String summary = good + " of " + checks.length() + " checks passing";
             if (healthText != null) healthText.setText(state + "\n" + summary);
