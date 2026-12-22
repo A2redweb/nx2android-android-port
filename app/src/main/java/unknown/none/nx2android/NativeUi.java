@@ -1307,9 +1307,9 @@ final class NativeUi {
                         String tail = detail.optString("tail", "").trim();
                         if (!tail.isEmpty()) {
                             String path = detail.optString("file", "porter build log");
-                            lastBuildOutput += "\\n\\n--- detailed porter log: " + path + " ---\\n" + tail + "\\n";
+                            lastBuildOutput += "\n\n--- detailed porter log: " + path + " ---\n" + tail + "\n";
                             appendPrettyBuildLine("Detailed porter diagnostics loaded from " + path + ":");
-                            String[] diagnosticLines = tail.split("\\n");
+                            String[] diagnosticLines = tail.split("\n");
                             int first = Math.max(0, diagnosticLines.length - 60);
                             for (int i = first; i < diagnosticLines.length; i++) appendPrettyBuildLine(diagnosticLines[i]);
                             if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
