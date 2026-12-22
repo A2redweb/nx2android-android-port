@@ -143,6 +143,7 @@ jobs:
         if: steps.chg.outputs.build == 'true'
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37"
           gradle --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         if: steps.chg.outputs.build == 'true'
