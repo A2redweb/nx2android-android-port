@@ -634,7 +634,8 @@ def stage_driver(path):
     else: raise ValueError('the driver must be a .so file (or a .zip that holds one)')
     h = out.read_bytes()[:20]
     if h[:4] != b'\x7fELF' or h[4] != 2 or int.from_bytes(h[18:20], 'little') != 183:
-        out.unlink(); raise ValueError(f'{out.name} is not an arm64 (64-bit ARM) library')
+        if p.resolve() != out.resolve(): out.unlink()
+        raise ValueError(f'{out.name} is not an arm64 (64-bit ARM) library')
     return str(out)
 
 
