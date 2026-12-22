@@ -136,7 +136,10 @@ public class ProotService extends Service {
                     if (wasRunning) {
                         wasRunning = false;
                         int code = o.isNull("code") ? 0 : o.optInt("code", 0);
-                        notifyDone(code == 0 ? label(kind) + " finished" : label(kind) + " stopped (exit " + code + "). Open the app for details.");
+                        String failure = o.optString("failure", "");
+                        String result = code == 0 ? label(kind) + " finished"
+                                : label(kind) + " failed (exit " + code + ")" + (failure.isEmpty() ? ". Open the app for details." : ": " + failure);
+                        notifyDone(result);
                     }
                     show("nx2android is ready", -1);
                 }
