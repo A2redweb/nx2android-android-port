@@ -140,6 +140,12 @@ public final class LibraryManager {
         catch (IOException e) { return null; }
     }
 
+    /** File path for non-sensitive display work such as reading an embedded app icon. */
+    public File apkForDisplay(String gameId) {
+        File f = store.gameApk(gameId);
+        return f.isFile() ? f : null;
+    }
+
     /** Removes only the library's own files. Never uninstalls the game. */
     public void remove(String gameId) {
         store.deleteGame(gameId);
