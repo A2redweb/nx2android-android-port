@@ -1004,7 +1004,7 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         try: o = json.loads(self.rfile.read(n) or b'{}')
         except ValueError: return self.j({'error': 'bad json'}, 400)
-        for k in ('data', 'apk', 'folder', 'vulkan_driver', 'out', 'path', 'update'):
+        for k in ('data', 'apk', 'folder', 'vulkan_driver', 'out', 'path'):
             if k in o: o[k] = norm_path(o[k])
         if isinstance(o.get('paths'), list): o['paths'] = [norm_path(x) for x in o['paths']]
         if u.path == '/api/config':
@@ -1061,22 +1061,6 @@ class H(BaseHTTPRequestHandler):
             except (TypeError, ValueError): jobs = 3
             command = [sys.executable, '-m', 'porter', 'host', '--package', package, '--jobs', str(jobs), '--json']
             return self.j({'started': start_job(command, 'host')})
-        if u.path == '/api/update':
-            if job_active(): return self.j({'started': False, 'error': 'Wait for the current task to finish before updating a game.'}, 409)
-            data = Path(o.get('data') or '').expanduser().resolve()
-            update = Path(o.get('update') or '').expanduser().resolve()
-            if not data.is_dir() or not (data / 'nx2a-data.json').is_file():
-                return self.j({'started': False, 'error': 'Choose a finished nx2android data pack folder.'}, 400)
-            if not (data / 'baseline' / 'extents.json').is_file():
-                return self.j({'started': False, 'error': 'This data pack has no update-ready baseline. Rebuild it once with the original game dump available.'}, 400)
-            if not update.is_file() or update.suffix.lower() != '.nsp':
-                return self.j({'started': False, 'error': 'Choose a game update NSP file.'}, 400)
-            keys = norm_keys_path(cfg().get('keys', ''))
-            if not keys or not Path(keys).is_file():
-                return self.j({'started': False, 'error': 'Choose a readable prod.keys file in Setup first.'}, 400)
-            command = [sys.executable, '-m', 'porter.update_pack', '--data-pack', str(data),
-                       '--update', str(update), '--keys', str(keys), '--progress', 'json']
-            return self.j({'started': start_job(command, 'update')})
         if u.path == '/api/install':   # the game data (and the APK, if it is not on the phone yet) over adb: the one way Android lets this app put files into Android/data
             if not adb_ready(): return self.j({'started': False, 'error': 'No adb device is connected. Open the Device tab: pair, connect, List devices, then try again.'})
             d = Path(o.get('data') or '')
