@@ -26,7 +26,7 @@ import java.util.zip.ZipFile;
  *   staging/<uuid>/game.apk                     incomplete copies, never shown
  *   games/<gameId>/game.apk                     verified, committed APK
  *   games/<gameId>/metadata.properties          title, package, version, size, sha256
- *   games/<gameId>/artwork.webp                 optional, cached cover
+ *   games/<gameId>/artwork.img                  optional, cached cover
  *
  * Rules: the source APK (port output) is only read here, never moved or deleted.
  * A game only counts as saved once its APK is verified and atomically moved into games/.
@@ -55,7 +55,7 @@ public final class LibraryStore {
     public File gamesDir() { return new File(root, "games"); }
     public File gameDir(String gameId) { return new File(gamesDir(), gameId); }
     public File gameApk(String gameId) { return new File(gameDir(gameId), "game.apk"); }
-    public File artworkFile(String gameId) { return new File(gameDir(gameId), "artwork.webp"); }
+    public File artworkFile(String gameId) { return new File(gameDir(gameId), "artwork.img"); }
 
     /** Copy a finished APK into a unique staging directory and verify it. The source is not modified. */
     public StagedApk stage(File source) throws IOException {
