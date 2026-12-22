@@ -871,4 +871,17 @@ patch('cross-platform deduplication probe', 'nxnative/scripts/build_ipa_from_nsp
 """)
 ]);
 
+
+patch('Android pipeline RomFS deduplication', 'porter/pipeline.py', 'NX2A_ANDROID_DEDUP', [
+("""        self.dirs = {ver: nsp.extract(nx, o.keys, ex, ver, *picks[ver], None, self.logs, g) for ver in self.versions}
+""", """        self.dirs = {}
+        _compare_romfs = None
+        for _ver in self.versions:
+            _base, _update = picks[_ver]
+            self.dirs[_ver] = nsp.extract(nx, o.keys, ex, _ver, _base, _update, _compare_romfs, self.logs, g)
+            if _update is None and _compare_romfs is None and nsp.can_clone(ex):
+                _compare_romfs = self.dirs[_ver] / 'RomFS'  # NX2A_ANDROID_DEDUP
+""")
+]);
+
 sys.exit(1 if failed else 0)
