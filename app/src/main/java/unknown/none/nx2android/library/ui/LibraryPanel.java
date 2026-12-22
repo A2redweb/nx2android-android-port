@@ -158,9 +158,13 @@ public final class LibraryPanel {
     }
 
     private void install(LibraryManager.GameView g) {
-        File apk = manager.savedApk(g.gameId);
-        if (apk == null) { toast("The saved APK is missing or damaged"); return; }
-        if (!GameActions.install(ctx, apk)) toast("Allow installs from nx2android in Android settings, then try again.");
+        new Thread(() -> {
+            File apk = manager.savedApk(g.gameId);
+            main.post(() -> {
+                if (apk == null) { toast("The saved APK is missing or damaged"); return; }
+                if (!GameActions.install(ctx, apk)) toast("Allow installs from nx2android in Android settings, then try again.");
+            });
+        }, "library-install-check").start();
     }
 
     private void launch(LibraryManager.GameView g) {
@@ -196,17 +200,17 @@ public final class LibraryPanel {
                 .setTitle("Remove " + g.title + "?")
                 .setMessage("This removes the saved copy from your library. The installed game, if any, stays installed.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Remove", (d, w) -> {
+                .setPositiveButton("Remove", (d, w) -> new Thread(() -> {
                     manager.remove(g.gameId);
-                    refresh();
-                })
+                    main.post(this::refresh);
+                }, "library-remove").start())
                 .show();
     }
 
     private Drawable loadIcon(LibraryManager.GameView game) {
         try {
             if (game.installed) return ctx.getPackageManager().getApplicationIcon(game.packageName);
-            File apk = manager.savedApk(game.gameId);
+            File apk = manager.apkForDisplay(game.gameId);
             if (apk != null) {
                 PackageInfo info = ctx.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
                 if (info != null && info.applicationInfo != null) {
