@@ -1429,15 +1429,14 @@ final class NativeUi {
 
     /** A grouped, rounded section (the iOS "inset grouped" style). Returns the card that holds its rows. */
     private LinearLayout sectionGroup(LinearLayout body, String header) {
-        TextView label = text(header.toUpperCase(java.util.Locale.US), 13, MUTED, false);
-        label.setLetterSpacing(.03f);
-        label.setPadding(dp(16), 0, 0, 0);
+        TextView label = text(header, 13, MUTED, true);
+        label.setPadding(dp(4), 0, 0, 0);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-1, -2);
-        labelLp.topMargin = dp(22); labelLp.bottomMargin = dp(7);
+        labelLp.topMargin = dp(20); labelLp.bottomMargin = dp(8);
         body.addView(label, labelLp);
         LinearLayout group = new LinearLayout(activity);
         group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(round(SURFACE, 14, isDarkPalette() ? 0 : 0xFFE4E4E8, 1));
+        group.setBackground(round(SURFACE, 14, 0, 0));
         body.addView(group, new LinearLayout.LayoutParams(-1, -2));
         return group;
     }
@@ -1453,7 +1452,7 @@ final class NativeUi {
         }
         LinearLayout wrap = new LinearLayout(activity);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setPadding(dp(16), dp(12), dp(16), dp(12));
+        wrap.setPadding(dp(16), dp(11), dp(16), dp(11));
         wrap.addView(child, new LinearLayout.LayoutParams(-1, -2));
         group.addView(wrap, new LinearLayout.LayoutParams(-1, -2));
     }
@@ -1461,7 +1460,7 @@ final class NativeUi {
     private LinearLayout rowText(String title, String subtitle) {
         LinearLayout col = new LinearLayout(activity);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(text(title, 17, TEXT, false), new LinearLayout.LayoutParams(-1, -2));
+        col.addView(text(title, 16, TEXT, false), new LinearLayout.LayoutParams(-1, -2));
         TextView sub = text(subtitle, 13, MUTED, false);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
         subLp.topMargin = dp(3);
@@ -1478,7 +1477,7 @@ final class NativeUi {
         // Segmented control: a tinted track with a raised selected segment.
         LinearLayout segments = new LinearLayout(activity);
         segments.setPadding(dp(2), dp(2), dp(2), dp(2));
-        segments.setBackground(round(isDarkPalette() ? 0xFF2C2C2E : 0xFFE9E9EE, 9, 0, 0));
+        segments.setBackground(round(SURFACE_2, 9, 0, 0));
         TextView[] choices = new TextView[values.length];
         for (int i = 0; i < labels.length; i++) {
             final String value = values[i];
@@ -1499,8 +1498,9 @@ final class NativeUi {
     private void paintChoices(TextView[] choices, String[] values, String active) {
         for (int i = 0; i < choices.length; i++) {
             boolean on = values[i].equals(active);
-            choices[i].setTextColor(TEXT);
-            choices[i].setBackground(round(on ? (isDarkPalette() ? 0xFF636366 : Color.WHITE) : Color.TRANSPARENT, 7, 0, 0));
+            choices[i].setTextColor(on ? TEXT : MUTED);
+            choices[i].setBackground(round(on ? SURFACE : Color.TRANSPARENT, 7, 0, 0));
+            choices[i].setElevation(on && !isDarkPalette() ? dp(1) : 0f);
         }
     }
 
@@ -1556,7 +1556,7 @@ final class NativeUi {
         android.widget.Switch toggle = new android.widget.Switch(activity);
         toggle.setText(label);
         toggle.setTextColor(TEXT);
-        toggle.setTextSize(17);
+        toggle.setTextSize(16);
         toggle.setShowText(false);
         toggle.setChecked(checked);
         toggle.setThumbTintList(new android.content.res.ColorStateList(
@@ -1625,12 +1625,12 @@ final class NativeUi {
     private LinearLayout card() {
         LinearLayout v = new LinearLayout(activity);
         v.setOrientation(LinearLayout.VERTICAL);
-        int inset = compactMode ? 15 : 19;
-        v.setPadding(dp(inset), dp(compactMode ? 15 : 20), dp(inset), dp(compactMode ? 15 : 20));
-        v.setBackground(round(SURFACE, 20, 0, 0));
-        v.setElevation(isDarkPalette() ? 0f : dp(.5f));
+        int inset = compactMode ? 15 : 18;
+        v.setPadding(dp(inset), dp(compactMode ? 15 : 17), dp(inset), dp(compactMode ? 15 : 17));
+        v.setBackground(round(SURFACE, 18, 0, 0));
+        v.setElevation(0f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(13);
+        lp.bottomMargin = dp(12);
         v.setLayoutParams(lp);
         return v;
     }
@@ -1647,7 +1647,9 @@ final class NativeUi {
         e.setSingleLine(true); e.setTextColor(TEXT); e.setHintTextColor(MUTED);
         e.setHint(hint); e.setPadding(dp(14), dp(12), dp(14), dp(12));
         e.setTextSize(16);
-        e.setBackground(round(isDarkPalette() ? 0xFF2C2C2E : 0xFFEEEEF2, 12, 0, 0));
+        e.setMinHeight(dp(50));
+        e.setBackground(round(SURFACE_2, 12, isDarkPalette() ? 0xFF3A3A3C : 0xFFE1E1E6, 1));
+        e.setSelectAllOnFocus(false);
         return e;
     }
     private CheckBox check(String label) {
@@ -1667,30 +1669,30 @@ final class NativeUi {
             if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) {
                 if (hapticsEnabled) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 view.animate().cancel();
-                view.animate().scaleX(.965f).scaleY(.965f).setDuration(90)
+                view.animate().scaleX(.985f).scaleY(.985f).setDuration(90)
                         .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             } else if (event.getAction() == android.view.MotionEvent.ACTION_UP || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
                 view.animate().cancel();
-                view.animate().scaleX(1f).scaleY(1f).setDuration(180)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f)).start();
+                view.animate().scaleX(1f).scaleY(1f).setDuration(140)
+                        .setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)).start();
             }
             return false;
         });
     }
     private Button primary(String label) {
         Button b = new Button(activity);
-        b.setText(label); b.setAllCaps(false); b.setTextSize(17); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setText(label); b.setAllCaps(false); b.setTextSize(16); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setTextColor(Color.WHITE); b.setPadding(dp(17), dp(10), dp(17), dp(10));
         b.setMinHeight(dp(50)); b.setElevation(0f); b.setStateListAnimator(null);
-        addButtonFeedback(b, CORAL, 14);
+        addButtonFeedback(b, CORAL, 13);
         return b;
     }
     private Button pill(String label, boolean primary) {
         Button b = new Button(activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(15); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        b.setTextColor(primary ? Color.WHITE : TEXT); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(48));
+        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(46));
         b.setElevation(0f); b.setStateListAnimator(null);
-        addButtonFeedback(b, primary ? CORAL : SURFACE_2, 13);
+        addButtonFeedback(b, primary ? CORAL : tint(BLUE, isDarkPalette() ? 0x32 : 0x18), 12);
         return b;
     }
     private GradientDrawable round(int color, int radius, int stroke, int strokeDp) {
@@ -1711,7 +1713,7 @@ final class NativeUi {
         LinearLayout block = new LinearLayout(activity);
         block.setOrientation(LinearLayout.VERTICAL);
         block.addView(button, new LinearLayout.LayoutParams(-1, -2));
-        TextView detail = text(explanation, 12, MUTED, false);
+        TextView detail = text(explanation, 13, MUTED, false);
         detail.setPadding(dp(4), dp(5), dp(4), 0);
         block.addView(detail, new LinearLayout.LayoutParams(-1, -2));
         addTop(parent, block, margin);
