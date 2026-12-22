@@ -82,6 +82,8 @@ final class NativeUi {
     private TextView driverStatus, driverDeviceInfo;
     private JSONArray driverCatalogAssets = new JSONArray();
     private String driverProfileLoadedFor = "";
+    private String selectedGameFolder = "";
+    private boolean autoDriverInstallStarted = false;
     private CheckBox customIdentity;
     private CheckBox touch, fps60, experimental, install, replaceSigner, keepWork;
     private TextView buildStage, buildPercent, buildElapsed, buildFiles, buildLog, healthText, setupSummary, setupDetails, outputText, shizukuText, deviceStatus, deviceOutput;
@@ -281,6 +283,7 @@ final class NativeUi {
         addNav("setup", "Setup");
         addNav("port", "New port");
         addNav("activity", "Builds");
+        addNav("drivers", "Drivers");
         addNav("device", "Devices");
         showPage(setupComplete ? "port" : "setup");
         startPolling();
@@ -488,6 +491,7 @@ final class NativeUi {
             if ("setup".equals(id)) buildSetup();
             else if ("port".equals(id)) buildPort();
             else if ("device".equals(id)) buildDevice();
+            else if ("drivers".equals(id)) buildDrivers();
             else buildActivity();
             pageHost.setAlpha(0f);
             pageHost.setTranslationY(reduceMotion ? 0 : dp(4));
@@ -503,6 +507,9 @@ final class NativeUi {
         } else if ("device".equals(id)) {
             pageTitle.setText("Devices");
             pageSubtitle.setText("Connect your phone and manage game data transfers.");
+        } else if ("drivers".equals(id)) {
+            pageTitle.setText("Graphics");
+            pageSubtitle.setText("Find, install, and manage compatible Vulkan drivers.");
         } else {
             pageTitle.setText("Builds");
             pageSubtitle.setText("Track progress, inspect logs, and manage finished exports.");
@@ -721,45 +728,13 @@ final class NativeUi {
         experimental = check("Experimental port (unsupported profiles)");
         replaceSigner = check("Replace APK signer when needed");
         keepWork = check("Keep temporary build files");
-        addTop(advancedBody, text("Graphics driver manager", 17, TEXT, true), 14);
-        addTop(advancedBody, text("Auto uses the game's compatibility profile and known device-specific fixes. External drivers are installed per app and never replace Android's system driver.", 13, MUTED, false), 5);
-        driverDeviceInfo = text("Detecting GPU and Vulkan support…", 12, MUTED, false);
-        addTop(advancedBody, driverDeviceInfo, 8);
-        driverModeSpinner = new Spinner(activity);
-        ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item,
-                new String[]{"Auto · recommended", "Android system Vulkan", "Mesa Turnip", "Custom library"});
-        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        driverModeSpinner.setAdapter(modeAdapter);
-        driverModeSpinner.setBackground(round(SURFACE_2, 12, isDarkPalette() ? 0xFF48484A : 0xFFE0E0E5, 1));
-        addTop(advancedBody, text("Driver selection", 13, TEXT, true), 10);
-        addTop(advancedBody, driverModeSpinner, 5);
-        addTop(advancedBody, text("Installed driver libraries", 13, TEXT, true), 12);
-        installedDriverSpinner = new Spinner(activity);
-        addTop(advancedBody, installedDriverSpinner, 5);
-        LinearLayout installedActions = new LinearLayout(activity);
-        installedActions.setOrientation(LinearLayout.HORIZONTAL);
-        Button refreshDrivers = pill("Refresh list", false);
-        Button setDriverDefault = pill("Set Turnip default", false);
-        installedActions.addView(refreshDrivers, new LinearLayout.LayoutParams(0, -2, 1));
-        installedActions.addView(setDriverDefault, new LinearLayout.LayoutParams(0, -2, 1));
-        addTop(advancedBody, installedActions, 5);
-        refreshDrivers.setOnClickListener(v -> loadDriverManager());
-        setDriverDefault.setOnClickListener(v -> saveTurnipDefault());
-        addTop(advancedBody, text("Download drivers", 13, TEXT, true), 12);
-        addTop(advancedBody, text("Community Mesa Turnip builds for Adreno 6xx/7xx. Each archive is checked against GitHub's published SHA-256 before installation.", 12, MUTED, false), 4);
-        catalogDriverSpinner = new Spinner(activity);
-        addTop(advancedBody, catalogDriverSpinner, 5);
-        Button downloadDriver = pill("Download selected driver", true);
-        addTop(advancedBody, downloadDriver, 6);
-        downloadDriver.setOnClickListener(v -> downloadSelectedDriver());
-        addTop(advancedBody, text("Custom library", 13, TEXT, true), 12);
-        vulkan = field("Path to an arm64 Vulkan .so or .zip");
-        addTop(advancedBody, vulkan, 5);
-        Button browseVulkan = pill("Choose custom driver file", false);
-        addTop(advancedBody, browseVulkan, 5);
-        browseVulkan.setOnClickListener(v -> activity.pickNativePath("vulkan", false));
-        driverStatus = text("Loading driver information…", 12, MUTED, false);
-        addTop(advancedBody, driverStatus, 8);
+        LinearLayout driverShortcut = card();
+        driverShortcut.addView(text("Graphics drivers", 16, TEXT, true));
+        addTop(driverShortcut, text("Driver management now lives in its own tab, with automatic compatibility detection and installation.", 13, MUTED, false), 5);
+        Button openDrivers = pill("Open driver manager", true);
+        addTop(driverShortcut, openDrivers, 9);
+        openDrivers.setOnClickListener(v -> showPage("drivers"));
+        advancedBody.addView(driverShortcut);
         addTop(advancedBody, text("Compatibility", 14, TEXT, true), 12);
         advancedBody.addView(checkRow(experimental, "Allows unsupported or experimental game profiles. Compatibility and stability are not guaranteed."));
         advancedBody.addView(checkRow(replaceSigner, "Re-signs the output APK when its existing signing configuration prevents installation."));
@@ -775,6 +750,77 @@ final class NativeUi {
         go.setOnClickListener(v -> startPort());
         pageHost.addView(action);
         restoreDraft();
+        selectedGameFolder = folder == null ? selectedGameFolder : folder.getText().toString().trim();
+        applyGameDriverProfile();
+    }
+
+    private void buildDrivers() {
+        LinearLayout intro = card();
+        TextView eyebrow = text("DEVICE GRAPHICS", 11, BLUE, true);
+        eyebrow.setLetterSpacing(.12f);
+        intro.addView(eyebrow);
+        addTop(intro, text("Your graphics setup", 25, TEXT, true), 7);
+        addTop(intro, text("nx2android checks your GPU, game profile, and available driver builds. It installs compatible app-local drivers without replacing Android's system driver.", 14, MUTED, false), 7);
+        driverDeviceInfo = text("Detecting GPU and Vulkan support…", 13, MUTED, false);
+        addTop(intro, driverDeviceInfo, 12);
+        pageHost.addView(intro);
+
+        LinearLayout automatic = card();
+        automatic.addView(text("Automatic driver", 18, TEXT, true));
+        addTop(automatic, text("Recommended. nx2android chooses the safest compatible driver for each game. It can install a verified Turnip build when your Adreno GPU supports it, then only activates it for profiles that need it.", 13, MUTED, false), 6);
+        driverModeSpinner = new Spinner(activity);
+        ArrayAdapter<String> modeAdapter = new ArrayAdapter<>(activity, android.R.layout.simple_spinner_item,
+                new String[]{"Auto · recommended", "Android system Vulkan", "Mesa Turnip", "Custom library"});
+        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        driverModeSpinner.setAdapter(modeAdapter);
+        driverModeSpinner.setBackground(round(SURFACE_2, 15, isDarkPalette() ? 0x55FFFFFF : 0x55FFFFFF, 1));
+        addTop(automatic, text("Driver preference", 13, TEXT, true), 10);
+        addTop(automatic, driverModeSpinner, 6);
+        pageHost.addView(automatic);
+
+        LinearLayout installed = card();
+        installed.addView(text("Installed drivers", 18, TEXT, true));
+        addTop(installed, text("App-local libraries available to compatible game profiles.", 13, MUTED, false), 4);
+        installedDriverSpinner = new Spinner(activity);
+        installedDriverSpinner.setBackground(round(SURFACE_2, 15, isDarkPalette() ? 0x55FFFFFF : 0x55FFFFFF, 1));
+        addTop(installed, installedDriverSpinner, 8);
+        LinearLayout installedActions = new LinearLayout(activity);
+        installedActions.setOrientation(LinearLayout.HORIZONTAL);
+        Button refreshDrivers = pill("Refresh", false);
+        Button setDriverDefault = pill("Set as default", false);
+        installedActions.addView(refreshDrivers, new LinearLayout.LayoutParams(0, -2, 1));
+        installedActions.addView(setDriverDefault, new LinearLayout.LayoutParams(0, -2, 1));
+        addTop(installed, installedActions, 7);
+        refreshDrivers.setOnClickListener(v -> { autoDriverInstallStarted = false; loadDriverManager(); });
+        setDriverDefault.setOnClickListener(v -> saveTurnipDefault());
+        pageHost.addView(installed);
+
+        LinearLayout catalogue = card();
+        catalogue.addView(text("Driver catalogue", 18, TEXT, true));
+        addTop(catalogue, text("Multiple verified community Turnip builds from maintained driver repositories. Every download must match its published SHA-256 checksum before it is installed.", 13, MUTED, false), 6);
+        catalogDriverSpinner = new Spinner(activity);
+        catalogDriverSpinner.setBackground(round(SURFACE_2, 15, isDarkPalette() ? 0x55FFFFFF : 0x55FFFFFF, 1));
+        addTop(catalogue, catalogDriverSpinner, 8);
+        Button downloadDriver = primary("Install selected driver");
+        addTop(catalogue, downloadDriver, 8);
+        downloadDriver.setOnClickListener(v -> downloadSelectedDriver());
+        pageHost.addView(catalogue);
+
+        LinearLayout custom = card();
+        custom.addView(text("Custom driver", 18, TEXT, true));
+        addTop(custom, text("For advanced users. Select an arm64 Vulkan library supplied by a trusted source.", 13, MUTED, false), 5);
+        vulkan = field("Path to an arm64 Vulkan .so or .zip");
+        addTop(custom, vulkan, 8);
+        Button browseVulkan = pill("Choose driver file", false);
+        addTop(custom, browseVulkan, 7);
+        browseVulkan.setOnClickListener(v -> activity.pickNativePath("vulkan", false));
+        pageHost.addView(custom);
+
+        LinearLayout status = card();
+        status.addView(text("Compatibility and status", 16, TEXT, true));
+        driverStatus = text("Checking driver catalogue…", 13, MUTED, false);
+        addTop(status, driverStatus, 7);
+        pageHost.addView(status);
         applyGameDriverProfile();
         loadDriverManager();
     }
@@ -1076,13 +1122,15 @@ final class NativeUi {
     }
 
     private String driverProfileKey() {
-        String game = folder == null ? "" : folder.getText().toString().trim();
+        String game = folder == null ? selectedGameFolder : folder.getText().toString().trim();
+        if (!game.isEmpty()) selectedGameFolder = game;
         return "game:" + game;
     }
 
     private void applyGameDriverProfile() {
         if (folder == null || driverModeSpinner == null) return;
-        String game = folder.getText().toString().trim();
+        String game = folder == null ? selectedGameFolder : folder.getText().toString().trim();
+        if (!game.isEmpty()) selectedGameFolder = game;
         if (game.equals(driverProfileLoadedFor)) return;
         android.content.SharedPreferences profiles = activity.getSharedPreferences("native_driver_profiles", Activity.MODE_PRIVATE);
         String key = "game:" + game;
@@ -1119,6 +1167,16 @@ final class NativeUi {
             if (device != null && driverDeviceInfo != null) {
                 driverDeviceInfo.setText(device.optString("model", "Android device") + " · " +
                         device.optString("gpu", "GPU not detected") + " · " + device.optString("soc", "SoC not reported"));
+                boolean supported = device.optBoolean("turnip_supported", false);
+                boolean hasTurnip = !installed.optString("turnip_path", "").isEmpty();
+                if (supported && !hasTurnip && !autoDriverInstallStarted) {
+                    autoDriverInstallStarted = true;
+                    if (driverStatus != null) driverStatus.setText("Installing the recommended compatible driver and verifying its checksum…");
+                    post("/api/drivers/auto-install", new JSONObject(), result -> {
+                        if (driverStatus != null) driverStatus.setText(result.optString("message", result.optString("error", "Automatic driver setup finished.")));
+                        if (result.optBoolean("ok")) loadDriverManager();
+                    });
+                }
             }
         });
         get("/api/drivers/catalog", catalog -> {
@@ -1127,7 +1185,7 @@ final class NativeUi {
             if (driverCatalogAssets != null) for (int i = 0; i < driverCatalogAssets.length(); i++) {
                 JSONObject item = driverCatalogAssets.optJSONObject(i);
                 if (item == null) continue;
-                labels.add(item.optString("name", "Turnip driver") + " · " +
+                labels.add(item.optString("name", "Turnip driver") + " · " + item.optString("release", "community") + " · " +
                         String.format(java.util.Locale.ROOT, "%.1f MB", item.optLong("size", 0) / 1048576.0));
             }
             if (labels.isEmpty()) labels.add(catalog.optString("error", "No catalogue entries available"));
