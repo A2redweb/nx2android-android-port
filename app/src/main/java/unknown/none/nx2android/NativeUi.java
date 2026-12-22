@@ -1910,7 +1910,7 @@ final class NativeUi {
         }
         if (buildStage == null) return;
         String kind = r.optString("kind", "");
-        if (currentTaskCard != null) currentTaskCard.setVisibility(running || !kind.isEmpty() ? View.VISIBLE : View.GONE);
+        // The active-task card is transient: completed/failed history stays in Build output, not here.\n        if (currentTaskCard != null) currentTaskCard.setVisibility(running ? View.VISIBLE : View.GONE);
         if (!running) {
             int code = r.optInt("code", 0);
             buildStage.setText(kind.isEmpty() ? "No recent task" : (code == 0
