@@ -42,17 +42,21 @@ public final class LibraryManager {
         public final long dataSizeBytes;
         public final String sourcePath;
         public final String outputPath;
+        public final String gameVersion;
+        public final String titleId;
         public final boolean saved;      // APK present and intact
         public final boolean installed;  // Android reports the package installed right now
         public final boolean hasCover;
         GameView(String gameId, String title, String packageName, String versionName,
                  long sizeBytes, long apkSizeBytes, long dataSizeBytes, String sourcePath, String outputPath,
-                 boolean saved, boolean installed, boolean hasCover) {
+                 String gameVersion, String titleId, boolean saved, boolean installed, boolean hasCover) {
             this.gameId = gameId; this.title = title; this.packageName = packageName;
             this.versionName = versionName; this.sizeBytes = sizeBytes;
             this.apkSizeBytes = apkSizeBytes; this.dataSizeBytes = dataSizeBytes;
             this.sourcePath = sourcePath == null ? "" : sourcePath;
             this.outputPath = outputPath == null ? "" : outputPath;
+            this.gameVersion = gameVersion == null ? "" : gameVersion;
+            this.titleId = titleId == null ? "" : titleId;
             this.saved = saved;
             this.installed = installed; this.hasCover = hasCover;
         }
@@ -84,6 +88,13 @@ public final class LibraryManager {
 
     public AddResult addFromPortOutput(File apk, String gameId, String title, String packageName,
                                        String versionName, String versionCode, File dataDir, long dataBytes, File sourceDir) {
+        return addFromPortOutput(apk, gameId, title, packageName, versionName, versionCode,
+                dataDir, dataBytes, sourceDir, "", "");
+    }
+
+    public AddResult addFromPortOutput(File apk, String gameId, String title, String packageName,
+                                       String versionName, String versionCode, File dataDir, long dataBytes,
+                                       File sourceDir, String gameVersion, String titleId) {
         if (!LibraryStore.isSafeId(gameId)) return new AddResult(false, gameId, "Invalid game id");
         if (store.gameDir(gameId).exists()) return new AddResult(false, gameId, "Already in your library");
         LibraryStore.StagedApk staged = null;
@@ -101,6 +112,8 @@ public final class LibraryManager {
             if (safeDataBytes > 0) meta.put("dataPath", dataDir.getAbsolutePath());
             if (apk.getParentFile() != null) meta.put("outputPath", apk.getParentFile().getAbsolutePath());
             if (sourceDir != null && sourceDir.isDirectory()) meta.put("sourcePath", sourceDir.getAbsolutePath());
+            if (gameVersion != null && !gameVersion.isEmpty()) meta.put("gameVersion", gameVersion);
+            if (titleId != null && !titleId.isEmpty()) meta.put("titleId", titleId);
             store.commit(staged, gameId, meta);
         } catch (IOException | RuntimeException e) {
             return new AddResult(false, gameId, "Not added: " + e.getMessage() + ". Your port output was kept.");
@@ -127,7 +140,8 @@ public final class LibraryManager {
                 if (totalBytes < apkBytes + dataBytes) totalBytes = apkBytes + dataBytes;
                 out.add(new GameView(id, p.getProperty("title", id), pkg, p.getProperty("versionName", ""),
                         totalBytes, apkBytes, dataBytes, p.getProperty("sourcePath", ""),
-                        p.getProperty("outputPath", ""), saved, installed, artwork != null && artwork.hasCover(id)));
+                        p.getProperty("outputPath", ""), p.getProperty("gameVersion", ""),
+                        p.getProperty("titleId", ""), saved, installed, artwork != null && artwork.hasCover(id)));
             } catch (IOException e) {
                 // Skip an unreadable record rather than failing the whole collection.
             }
@@ -197,6 +211,25 @@ public final class LibraryManager {
             }
         }
         return problems;
+    }
+
+    /** Refresh Switch title/version metadata after rediscovering an existing port. */
+    public void updateGameMetadata(File apk, String gameVersion, String titleId) {
+        if (apk == null || !apk.isFile()) return;
+        try {
+            String sha = LibraryStore.sha256(apk);
+            for (String id : store.listGameIds()) {
+                Properties p = store.readMeta(id);
+                if (p == null || !sha.equals(p.getProperty("sha256"))) continue;
+                Map<String, String> updates = new HashMap<>();
+                if (gameVersion != null && !gameVersion.isEmpty()) updates.put("gameVersion", gameVersion);
+                if (titleId != null && !titleId.isEmpty()) updates.put("titleId", titleId);
+                if (!updates.isEmpty()) store.updateMeta(id, updates);
+                return;
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Metadata enrichment is optional and must never block discovery.
+        }
     }
 
     /** Associate the original dump folder with an existing port for later update imports. */
