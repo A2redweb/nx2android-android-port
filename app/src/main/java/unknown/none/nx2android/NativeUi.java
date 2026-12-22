@@ -352,6 +352,8 @@ final class NativeUi {
         item.setBackground(round(Color.TRANSPARENT, 16, 0, 0));
         item.setClickable(true);
         item.setFocusable(true);
+        item.setMinimumHeight(dp(44));
+        item.setContentDescription(label);
         item.setStateListAnimator(null);
 
         NavIcon glyph = new NavIcon(id);
@@ -430,6 +432,8 @@ final class NativeUi {
             NavIcon glyph = (NavIcon) item.getChildAt(0);
             TextView caption = (TextView) item.getChildAt(1);
             glyph.setSelected(selected);
+            item.setSelected(selected);
+            item.setContentDescription(caption.getText().toString() + (selected ? ", selected" : ""));
             caption.setTextColor(selected ? BLUE : MUTED);
             item.setBackgroundColor(Color.TRANSPARENT);
             glyph.animate().cancel();
@@ -1803,6 +1807,9 @@ final class NativeUi {
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         TextView done = text("Done", 17, BLUE, true);
         done.setPadding(dp(10), dp(8), dp(4), dp(8));
+        done.setMinHeight(dp(44));
+        done.setMinimumWidth(dp(44));
+        done.setFocusable(true);
         done.setOnClickListener(v -> dialog.dismiss());
         header.addView(done);
         panel.addView(header);
@@ -1954,11 +1961,18 @@ final class NativeUi {
         Button clearSteamGridKey = destructive("Remove saved API key");
         addItem(g, clearSteamGridKey);
         clearSteamGridKey.setOnClickListener(v -> {
-            unknown.none.nx2android.library.SecureSteamGridDBKey.clear(activity);
-            steamGridKey.setText("");
-            steamGridStatus.setText("API key removed. Artwork lookup is disabled.");
-            steamGridStatus.setTextColor(MUTED);
-            toast("SteamGridDB API key removed");
+            new android.app.AlertDialog.Builder(activity)
+                    .setTitle("Remove saved API key?")
+                    .setMessage("SteamGridDB artwork lookup will stop working until you save another key. Your library and downloaded artwork will not be deleted.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Remove", (confirmDialog, which) -> {
+                        unknown.none.nx2android.library.SecureSteamGridDBKey.clear(activity);
+                        steamGridKey.setText("");
+                        steamGridStatus.setText("API key removed. Artwork lookup is disabled.");
+                        steamGridStatus.setTextColor(MUTED);
+                        toast("SteamGridDB API key removed");
+                    })
+                    .show();
         });
 
         g = sectionGroup(body, "Services");
@@ -2070,6 +2084,10 @@ final class NativeUi {
             TextView choice = text(labels[i], 15, TEXT, true);
             choice.setGravity(Gravity.CENTER);
             choice.setPadding(dp(4), dp(7), dp(4), dp(7));
+            choice.setMinHeight(dp(44));
+            choice.setClickable(true);
+            choice.setFocusable(true);
+            choice.setContentDescription(labels[i] + (value.equals(selected) ? ", selected" : ""));
             choices[i] = choice;
             choice.setOnClickListener(v -> callback.changed(value));
             segments.addView(choice, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2085,6 +2103,8 @@ final class NativeUi {
         for (int i = 0; i < choices.length; i++) {
             boolean on = values[i].equals(active);
             choices[i].setTextColor(on ? TEXT : MUTED);
+            choices[i].setSelected(on);
+            choices[i].setContentDescription(choices[i].getText().toString() + (on ? ", selected" : ""));
             choices[i].setBackground(round(on ? SURFACE : Color.TRANSPARENT, 7, 0, 0));
             choices[i].setElevation(on && !isDarkPalette() ? dp(1) : 0f);
         }
