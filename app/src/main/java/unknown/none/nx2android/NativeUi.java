@@ -27,6 +27,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.qmdeve.liquidglass.widget.LiquidGlassView;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -57,6 +59,7 @@ final class NativeUi {
     private LinearLayout pageHost;
     private LinearLayout nav;
     private FrameLayout navContainer;
+    private LiquidGlassView navGlass;
     private View navIndicator;
     private boolean navIndicatorInitialized;
     private int pageTransition;
@@ -143,6 +146,7 @@ final class NativeUi {
         if (pageTitle != null) pageTitle.setTextColor(TEXT);
         if (pageSubtitle != null) pageSubtitle.setTextColor(MUTED);
         if (navContainer != null) navContainer.setBackground(dockBackground());
+        configureNavGlass();
         Window w = activity.getWindow();
         w.setStatusBarColor(BG); w.setNavigationBarColor(BG);
         w.getDecorView().setSystemUiVisibility(isDarkPalette() ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -218,6 +222,15 @@ final class NativeUi {
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         navLp.setMargins(dp(12), 0, dp(12), dp(8));
         root.addView(navContainer, navLp);
+
+        // The library's real refraction renderer requires Android 13+.
+        // Older supported Android versions retain the regular translucent dock.
+        if (Build.VERSION.SDK_INT >= 33) {
+            navGlass = new LiquidGlassView(activity);
+            navGlass.bind(shell);
+            configureNavGlass();
+            navContainer.addView(navGlass, new FrameLayout.LayoutParams(-1, -1));
+        }
 
         navIndicator = new View(activity);
         navIndicator.setBackground(round(tint(BLUE, 0x2E), 16, 0, 0));
@@ -1737,12 +1750,34 @@ final class NativeUi {
         if (stroke != 0) d.setStroke(dp(strokeDp), stroke);
         return d;
     }
+    private void configureNavGlass() {
+        if (navGlass == null || Build.VERSION.SDK_INT < 33) return;
+        int color = BLUE;
+        navGlass.setCornerRadius(dp(22));
+        navGlass.setRefractionHeight(dp(24));
+        navGlass.setRefractionOffset(dp(64));
+        navGlass.setDispersion(.16f);
+        navGlass.setBlurRadius(.65f);
+        navGlass.setTintColorRed(Color.red(color) / 255f);
+        navGlass.setTintColorGreen(Color.green(color) / 255f);
+        navGlass.setTintColorBlue(Color.blue(color) / 255f);
+        navGlass.setTintAlpha(.075f);
+        navGlass.setClickable(false);
+        navGlass.setFocusable(false);
+    }
+
     private android.graphics.drawable.Drawable dockBackground() {
         GradientDrawable d = new GradientDrawable();
-        d.setColor(SURFACE);
         float r = dp(22);
         d.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
-        if (!isDarkPalette()) d.setStroke(dp(1), 0xFFE5E5EA);
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Keep the sampling surface visible beneath LiquidGlassView.
+            d.setColor(tint(BLUE, 0x0A));
+            d.setStroke(dp(1), tint(BLUE, 0x55));
+        } else {
+            d.setColor(SURFACE);
+            if (!isDarkPalette()) d.setStroke(dp(1), 0xFFE5E5EA);
+        }
         return d;
     }
     private void addAction(LinearLayout parent, Button button, String explanation, int margin) {
