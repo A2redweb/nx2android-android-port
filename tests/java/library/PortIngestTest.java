@@ -56,6 +56,11 @@ public class PortIngestTest {
                 && zelda.dataSizeBytes == expectedDataBytes
                 && zelda.sizeBytes == zelda.apkSizeBytes + expectedDataBytes);
         check("missing title falls back to file name", lm.list().stream().anyMatch(g -> g.title.equals("mario")));
+        File sourceFolder = new File(base, "original-game-source");
+        sourceFolder.mkdirs();
+        ingest.ingest(new File(out, "Zelda_build/zelda.apk"), "Zelda", "com.nintendo.zelda", sourceFolder);
+        check("existing Library entry remembers its source folder",
+                lm.list().stream().anyMatch(g -> g.title.equals("Zelda") && g.sourcePath.equals(sourceFolder.getAbsolutePath())));
 
         PortIngest.Report r2 = ingest.scan(out);
         check("second scan adds nothing", r2.added == 0);
