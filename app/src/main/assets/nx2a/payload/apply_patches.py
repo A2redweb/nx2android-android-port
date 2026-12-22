@@ -824,4 +824,51 @@ optional_patch('RomFS baseline reconstruction test', 'tests/test_extract_integri
      "    def test_romfs_baseline_reconstruction_is_byte_exact(self):\n        r, out = self.run_case('baseline')\n        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)\n        self.assertTrue(out.is_file())\n\n    def test_fatal_metadata_integrity_is_reported_even_with_allow_damaged(self):\n")
 ]);
 
+
+# 7. Cross-platform extraction deduplication: use hard links when APFS clonefile is unavailable.
+patch('RomFS hard-link deduplication', 'nxnative/dm/tools/nx_extract/Program.cs', 'NX2A_HARDLINK', [
+("""    [DllImport("libc", SetLastError = true)] static extern int clonefile(string src, string dst, uint flags);
+""", """    [DllImport("libc", SetLastError = true)] static extern int clonefile(string src, string dst, uint flags);
+    [DllImport("libc", SetLastError = true, EntryPoint = "link")] static extern int hardlink(string src, string dst);  // NX2A_HARDLINK
+"""),
+("""        long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];
+""", """        long n = 0, cloned = 0, linked = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];
+"""),
+("""                if (File.Exists(op)) File.Delete(op);
+                if (clonefile(cp, op, 0) != 0) throw new IOException($"clonefile {cp} → {op} failed: errno {Marshal.GetLastWin32Error()}");
+                cloned++; continue;
+""", """                if (File.Exists(op)) File.Delete(op);
+                try {
+                    if (clonefile(cp, op, 0) == 0) { cloned++; continue; }
+                } catch (EntryPointNotFoundException) { } catch (DllNotFoundException) { }
+                if (hardlink(cp, op) == 0) { linked++; continue; }
+                // Unsupported filesystem or cross-device path: safely write an independent copy.
+"""),
+("""        Console.WriteLine($"{dst}: {n} files {bytes / 1048576.0:F1} MB, {cloned} identical to the compare dir (cloned), {written / 1048576.0:F1} MB newly written");
+""", """        Console.WriteLine($"{dst}: {n} files {bytes / 1048576.0:F1} MB, {cloned} cloned, {linked} hard-linked to the compare dir, {written / 1048576.0:F1} MB newly written");
+"""),
+]);
+patch('cross-platform deduplication probe', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_HARDLINK_PROBE', [
+("""def can_clone(d):   # whether this volume supports APFS clones (nx_extract uses them to save space; without them it writes full copies)
+    a, b = d / '.clone_test', d / '.clone_test2'
+    try:
+        a.write_bytes(b'x'); rmtree(b)
+        return ctypes.CDLL(None, use_errno=True).clonefile(str(a).encode(), str(b).encode(), 0) == 0
+    finally:
+        rmtree(a); rmtree(b)
+""", """def can_clone(d):   # whether nx_extract can deduplicate unchanged files here (APFS clones or same-volume hard links)
+    a, b = d / '.clone_test', d / '.clone_test2'
+    try:
+        a.write_bytes(b'x'); rmtree(b)
+        try:
+            if ctypes.CDLL(None, use_errno=True).clonefile(str(a).encode(), str(b).encode(), 0) == 0: return True
+        except (AttributeError, OSError): pass
+        try:
+            os.link(a, b); return True
+        except OSError: return False
+    finally:
+        rmtree(a); rmtree(b)
+""")
+]);
+
 sys.exit(1 if failed else 0)
