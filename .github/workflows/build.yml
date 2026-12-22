@@ -139,12 +139,14 @@ jobs:
           else
             bash tools/signing_key.sh
           fi
+      - name: Install Android SDK platform 37
+        if: steps.chg.outputs.build == 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37'
       - name: Build the signed release APK
         if: steps.chg.outputs.build == 'true'
-        run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-37"
-          gradle --no-daemon assembleRelease
+        run: gradle --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         if: steps.chg.outputs.build == 'true'
         with: { name: nx2android-apk, path: 'app/build/outputs/apk/release/*.apk' }
