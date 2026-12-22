@@ -100,7 +100,15 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add app/src/main/assets/nx2a/payload/payload.json
             git commit -m "Refresh payload manifest"
-            git push origin "HEAD:$GITHUB_REF_NAME"
+            # A newer push may have reached main while this APK was building.
+            # The regenerated manifest is still used for this APK, but never
+            # let an older workflow overwrite or fail against the newer branch.
+            git fetch origin "$GITHUB_REF_NAME"
+            if [ "$(git rev-parse "origin/$GITHUB_REF_NAME")" != "$GITHUB_SHA" ]; then
+              echo "Branch advanced during this build; leaving the manifest commit to the newer run."
+              exit 0
+            fi
+            git push origin "HEAD:$GITHUB_REF_NAME" || echo "Branch advanced during manifest sync; the newer run will refresh it."
           fi
       - name: Signing key
         if: steps.chg.outputs.build == 'true'
