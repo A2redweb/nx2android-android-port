@@ -23,6 +23,26 @@ def edit(path: Path, old: str, new: str, marker: str, label: str):
     print(f"{label}: ok")
 
 
+def extend_datapack_build_signature(path: Path):
+    text = path.read_text(encoding="utf-8")
+    if "code_patches=()" in text:
+        print("data pack baseline parameters: already")
+        return
+    import re
+    pattern = r"^(def build\(dst, \*,[^\n]*?)(\):)$"
+    updated, count = re.subn(
+        pattern,
+        lambda m: m.group(1) + ", update_baseline=None, baseline_romfs=None, code_patches=()" + m.group(2),
+        text,
+        count=1,
+        flags=re.M,
+    )
+    if count != 1:
+        raise RuntimeError("data pack baseline parameters: could not identify unique build() signature")
+    path.write_text(updated, encoding="utf-8")
+    print("data pack baseline parameters: ok")
+
+
 UPDATE_METHOD = r'''    // Apply a game update using only the data pack's compact raw-section baseline.
     static int UpdateFromPack(KeySet ks, string updateNsp, string packDir, string outDir) {
         string manifestPath = Path.Combine(packDir, "nx2a-data.json");
@@ -87,7 +107,7 @@ def apply(repo: Path, payload: Path):
         (program, '        KeySet ks = ExternalKeyReader.ReadKeyFile(a[0]);\n', "--update-from-pack", "extractor update command"),
         (program, '        else Copy(new RomFsFileSystem(romfs), Path.Combine(outDir, "RomFS"), cmpDir);\n', "base RomFS update baseline captured", "extractor baseline capture"),
         (program, "    // DLC NSP: one data NCA (content type PublicData / Data) + a meta NCA + the ticket; only the data NCA's RomFS is written", "static int UpdateFromPack(", "extractor update implementation"),
-        (datapack, "def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, language='en-US', package=None, env=(), settings=None, files=None, progress=None):", "code_patches=()", "data pack baseline parameters"),
+        (datapack, "def build(dst, *,", "code_patches=()", "data pack baseline parameters"),
         (datapack, "    rows = [f'# Written by nx2android\\'s porter for {profile.name} ({profile.id}); KEY=VALUE per line, read by the app at launch',", "code_patch_names = []", "data pack baseline and code patch attachment"),
         (datapack, "    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')\n", "man['update_baseline']", "data pack baseline manifest"),
         (pipeline, "        fresh = lambda v: (ex / v / 'ExeFS/main').exists() and (ex / v / 'RomFS' / g.get('romfs_marker')).exists()", "update-baseline' / 'extents.json'", "base extraction freshness"),
@@ -146,10 +166,7 @@ def apply(repo: Path, payload: Path):
          "static int UpdateFromPack(", "extractor update implementation")
 
     datapack = repo / "porter/datapack.py"
-    edit(datapack,
-         "def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, language='en-US', package=None, env=(), settings=None, files=None, progress=None):",
-         "def build(dst, *, profile, version, display, patched, romfs, shaders, aoc=None, language='en-US', package=None, env=(), settings=None, files=None, progress=None, update_baseline=None, baseline_romfs=None, code_patches=()):",
-         "code_patches=()", "data pack baseline parameters")
+    extend_datapack_build_signature(datapack)
     edit(datapack,
          "    rows = [f'# Written by nx2android\\'s porter for {profile.name} ({profile.id}); KEY=VALUE per line, read by the app at launch',",
          "    if code_patches:\n"
