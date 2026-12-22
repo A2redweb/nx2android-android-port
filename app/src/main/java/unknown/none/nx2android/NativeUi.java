@@ -968,6 +968,7 @@ final class NativeUi {
             if (r.optBoolean("pending")) {
                 if (healthText != null) healthText.setText("Checking build environment…");
                 if (setupSummary != null) setupSummary.setText("Checking installed components…");
+                if (setupProgress != null) setupProgress.setIndeterminate(true);
                 String stage = r.optString("stage", "");
                 if (setupDetails != null) setupDetails.setText(stage.isEmpty()
                         ? "Preparing the build tools in the background. The environment check will start automatically afterward."
@@ -978,6 +979,7 @@ final class NativeUi {
             }
             JSONArray checks = r.optJSONArray("checks");
             if (checks == null) {
+                if (setupProgress != null) setupProgress.setIndeterminate(false);
                 String error = r.optString("error", "Setup check unavailable");
                 if (healthText != null) healthText.setText(error);
                 if (setupSummary != null) setupSummary.setText(error);
@@ -1010,7 +1012,10 @@ final class NativeUi {
             String summary = good + " of " + checks.length() + " checks passing";
             if (healthText != null) healthText.setText(state + "\n" + summary);
             if (setupSummary != null) setupSummary.setText(state + "\n" + summary + (missing == 0 ? "\nYou can start porting. Setup stays available whenever you need it." : "\nInstall or repair the missing components below."));
-            if (setupProgress != null) setupProgress.setProgress(pct);
+            if (setupProgress != null) {
+                setupProgress.setIndeterminate(false);
+                setupProgress.setProgress(pct);
+            }
             if (setupDetails != null) setupDetails.setText(details.toString());
         });
     }
