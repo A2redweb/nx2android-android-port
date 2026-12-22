@@ -134,6 +134,9 @@ public final class LibraryManager {
         }
     }
 
+    /** Cached SteamGridDB artwork, when available. */
+    public File artworkFile(String gameId) { return store.artworkFile(gameId); }
+
     /** The saved APK file for a game, for handing to the installer. Null when it is not saved. */
     public File savedApk(String gameId) {
         try { return store.verify(gameId) ? store.gameApk(gameId) : null; }
