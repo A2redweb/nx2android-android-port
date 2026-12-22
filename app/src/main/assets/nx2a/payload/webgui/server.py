@@ -272,7 +272,7 @@ def start_job(argv, kind='', options=None):
                     if driver_index + 1 < len(command_to_run): command_to_run[driver_index + 1] = stage_driver(command_to_run[driver_index + 1])
             job_log('Starting the porter process...')
             if CANCEL.is_set(): raise RuntimeError('Task cancelled before the porter process started.')
-            p = subprocess.Popen(command_to_run, cwd=REPO, env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
+            p = subprocess.Popen(command_to_run, cwd=(HERE.parent if kind == 'repair' else REPO), env=job_env(tool_env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', start_new_session=True)
         except Exception as e:
             with LOCK:
                 JOB['lines'].append(f'could not start: {e}'); JOB['code'] = 1; JOB['starting'] = False; JOB['done'] = True
