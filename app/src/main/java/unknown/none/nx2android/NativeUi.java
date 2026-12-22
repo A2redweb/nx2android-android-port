@@ -104,6 +104,7 @@ final class NativeUi {
     private boolean taskRunning = false;
     private boolean appearanceRefreshPending = false;
     private boolean currentJobProducedApk = false;
+    private String activePortOutputDir = "";
     private unknown.none.nx2android.library.LibraryManager libraryManager;
     private unknown.none.nx2android.library.PortIngest libraryIngest;
     private unknown.none.nx2android.library.ui.LibraryPanel libraryPanel;
@@ -1008,9 +1009,11 @@ final class NativeUi {
                 }, BG, SURFACE, TEXT, MUTED, BLUE, GREEN, RED);
         pageHost.addView(libraryPanel.view(), new LinearLayout.LayoutParams(-1, -2));
         final unknown.none.nx2android.library.ui.LibraryPanel panel = libraryPanel;
+        java.io.File selectedOutput = panelOutputFallback();
+        panel.refresh(selectedOutput);
         get("/api/outputs", result -> {
             String folder = result.optString("folder", "");
-            panel.refresh(folder.isEmpty() ? panelOutputFallback() : new java.io.File(folder));
+            panel.refresh(selectedOutput, folder.isEmpty() ? null : new java.io.File(folder));
         });
     }
 
@@ -1022,17 +1025,30 @@ final class NativeUi {
         return new java.io.File(path);
     }
 
-    /** Best-effort library save after a successful port. It never changes the port result. */
-    private void saveCompletedApkToLibrary(String path) {
-        if (path == null || path.trim().isEmpty()) return;
+    /** Best-effort library save after a successful port. The original APK is never moved or deleted. */
+    private void saveCompletedPortToLibrary(String path, String packageName) {
         ensureLibraryComponents();
-        final java.io.File apk = new java.io.File(path);
-        io.execute(() -> {
-            unknown.none.nx2android.library.PortIngest.Report report = libraryIngest.ingest(apk);
-            main.post(() -> {
-                if (report.added > 0) toast("Saved to Library");
-                else if (report.skipped > 0) toast("Port completed. The APK could not be added to Library; the original was kept.");
-                if (libraryPanel != null && "library".equals(page)) libraryPanel.refresh(apk.getParentFile());
+        final java.io.File apk = path == null || path.trim().isEmpty() ? null : new java.io.File(path);
+        final String fallbackTitle = apk == null ? "" : apk.getName().replaceFirst("(?i)\\.apk$", "");
+        final java.io.File selectedOutput = activePortOutputDir == null || activePortOutputDir.trim().isEmpty()
+                ? panelOutputFallback() : new java.io.File(activePortOutputDir);
+        get("/api/outputs", outputs -> {
+            String configuredPath = outputs.optString("folder", "");
+            final java.io.File configuredOutput = configuredPath.isEmpty() ? null : new java.io.File(configuredPath);
+            io.execute(() -> {
+                unknown.none.nx2android.library.PortIngest.Report direct =
+                        apk != null ? libraryIngest.ingest(apk, fallbackTitle, packageName) : null;
+                unknown.none.nx2android.library.PortIngest.Report selected = libraryIngest.scan(selectedOutput);
+                unknown.none.nx2android.library.PortIngest.Report configured =
+                        configuredOutput != null ? libraryIngest.scan(configuredOutput) : null;
+                int added = (direct == null ? 0 : direct.added) + selected.added + (configured == null ? 0 : configured.added);
+                int skipped = (direct == null ? 0 : direct.skipped) + selected.skipped + (configured == null ? 0 : configured.skipped);
+                main.post(() -> {
+                    if (added > 0) toast("Saved to Library");
+                    else if (skipped > 0) toast("Port completed. Some APKs could not be added to Library; the original files were kept.");
+                    if (libraryPanel != null && "library".equals(page))
+                        libraryPanel.refresh(selectedOutput, configuredOutput);
+                });
             });
         });
     }
@@ -1680,7 +1696,9 @@ final class NativeUi {
         post("/api/port", options, result -> {
             if (!result.optBoolean("started")) { toast(result.optString("error", "Another task is already running")); return; }
             taskRunning = true;
-            since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; apkPath = ""; currentJobProducedApk = false; showPage("activity"); toast("Port started");
+            activePortOutputDir = options.optString("out", "").trim();
+            if (activePortOutputDir.isEmpty()) activePortOutputDir = panelOutputFallback().getAbsolutePath();
+            since = 0; lastBuildOutput = ""; lastBuildPrettyOutput = ""; apkPath = ""; dataPackage = ""; currentJobProducedApk = false; showPage("activity"); toast("Port started");
         });
     }
 
@@ -1858,9 +1876,9 @@ final class NativeUi {
             if (seq != lastCompletedLogSeq) {
                 lastCompletedLogSeq = seq;
                 int code = r.optInt("code", 0);
-                boolean producedApk = currentJobProducedApk;
                 currentJobProducedApk = false;
-                if (code == 0 && producedApk) saveCompletedApkToLibrary(apkPath);
+                if (code == 0 && "port".equals(r.optString("kind", "")))
+                    saveCompletedPortToLibrary(apkPath, dataPackage);
                 appendPrettyBuildLine(code == 0 ? "Task completed successfully." : "Task failed with exit code " + code + ".");
                 if (code != 0) {
                     get("/api/lastlog", detail -> {
