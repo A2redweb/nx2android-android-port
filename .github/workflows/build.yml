@@ -139,12 +139,18 @@ jobs:
           else
             bash tools/signing_key.sh
           fi
-      - name: Install Android SDK platform 37
+      - name: Set up Android SDK command-line tools
         if: steps.chg.outputs.build == 'true'
         uses: android-actions/setup-android@v4.0.4
         with:
           cmdline-tools-version: '15859902'
-          packages: 'platforms;android-37'
+          accept-android-sdk-licenses: 'false'
+          packages: ''
+      - name: Accept SDK licenses and install Android API 37
+        if: steps.chg.outputs.build == 'true'
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          yes | sdkmanager "platforms;android-37"
       - name: Build the signed release APK
         if: steps.chg.outputs.build == 'true'
         run: gradle --no-daemon assembleRelease
