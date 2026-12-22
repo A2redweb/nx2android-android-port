@@ -7,6 +7,13 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.os.Environment;
+import android.os.Build;
+import android.opengl.EGL14;
+import android.opengl.EGLConfig;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLSurface;
+import android.opengl.GLES20;
 import android.os.IBinder;
 import android.os.PowerManager;
 
@@ -463,6 +470,43 @@ public class ProotService extends Service {
         return p.waitFor();
     }
 
+    /** Read the actual GLES renderer from Android rather than guessing the GPU from the SoC name. */
+    private String detectGpuRenderer() {
+        EGLDisplay display = EGL14.EGL_NO_DISPLAY;
+        EGLContext context = EGL14.EGL_NO_CONTEXT;
+        EGLSurface surface = EGL14.EGL_NO_SURFACE;
+        try {
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+            if (display == EGL14.EGL_NO_DISPLAY) return "";
+            int[] version = new int[2];
+            if (!EGL14.eglInitialize(display, version, 0, version, 1)) return "";
+            int[] configAttrs = {EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE};
+            EGLConfig[] configs = new EGLConfig[1];
+            int[] count = new int[1];
+            if (!EGL14.eglChooseConfig(display, configAttrs, 0, configs, 0, 1, count, 0) || count[0] < 1) return "";
+            int[] contextAttrs = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE};
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttrs, 0);
+            if (context == EGL14.EGL_NO_CONTEXT) return "";
+            int[] surfaceAttrs = {EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE};
+            surface = EGL14.eglCreatePbufferSurface(display, configs[0], surfaceAttrs, 0);
+            if (surface == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, surface, surface, context)) return "";
+            String renderer = GLES20.glGetString(GLES20.GL_RENDERER);
+            return renderer == null ? "" : renderer.trim();
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            try {
+                if (display != EGL14.EGL_NO_DISPLAY) {
+                    EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                    if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface);
+                    if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
+                    EGL14.eglTerminate(display);
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
     private void startServer() throws Exception {
         byte[] rnd = new byte[24];
         new SecureRandom().nextBytes(rnd);
@@ -473,6 +517,12 @@ public class ProotService extends Service {
         env.put("NX2A_TOKEN", token);
         env.put("NX2A_PORT", String.valueOf(PORT));
         env.put("NX2A_REPO", "/root/nx2android");
+        env.put("NX2A_DEVICE_MODEL", Build.MODEL == null ? "" : Build.MODEL);
+        env.put("NX2A_DEVICE_MANUFACTURER", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER);
+        env.put("NX2A_DEVICE_SOC", Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL != null ? Build.SOC_MODEL : "");
+        env.put("NX2A_DEVICE_GPU", detectGpuRenderer());
+        env.put("NX2A_DEVICE_ABI", Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "");
+        env.put("NX2A_ANDROID_API", String.valueOf(Build.VERSION.SDK_INT));
         log("Starting the GUI (the first start also fetches the porter, up to a minute)...");
         final Process p = proot("exec /root/venv/bin/python /nx2a/launcher.py", env).start();
         server = p;
