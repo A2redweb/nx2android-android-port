@@ -108,10 +108,17 @@ public final class LibraryManager {
             meta.put("versionName", versionName);
             meta.put("versionCode", versionCode);
             meta.put("apkSize", Long.toString(staged.size));
+            meta.put("sourceApkPath", apk.getAbsolutePath());
+            meta.put("sourceApkSize", Long.toString(apk.length()));
+            meta.put("sourceApkModified", Long.toString(apk.lastModified()));
             long safeDataBytes = dataDir != null && dataDir.isDirectory() ? Math.max(0, dataBytes) : 0;
             meta.put("dataSize", Long.toString(safeDataBytes));
             meta.put("size", Long.toString(staged.size + safeDataBytes));
-            if (safeDataBytes > 0) meta.put("dataPath", dataDir.getAbsolutePath());
+            if (safeDataBytes > 0) {
+                meta.put("dataPath", dataDir.getAbsolutePath());
+                File marker = new File(dataDir, "nx2a-data.json");
+                meta.put("dataManifestModified", Long.toString(marker.isFile() ? marker.lastModified() : 0));
+            }
             if (apk.getParentFile() != null) meta.put("outputPath", apk.getParentFile().getAbsolutePath());
             if (sourceDir != null && sourceDir.isDirectory()) meta.put("sourcePath", sourceDir.getAbsolutePath());
             if (gameVersion != null && !gameVersion.isEmpty()) meta.put("gameVersion", gameVersion);
@@ -131,7 +138,7 @@ public final class LibraryManager {
             try {
                 Properties p = store.readMeta(id);
                 String pkg = p.getProperty("package", "");
-                boolean saved = store.verify(id);
+                boolean saved = store.isPresentAndSizeMatches(id);
                 boolean installed = false;
                 if (!pkg.isEmpty() && probe != null) {
                     try { installed = probe.isInstalled(pkg); } catch (RuntimeException ignored) { }
@@ -268,6 +275,11 @@ public final class LibraryManager {
                 updates.put("dataSize", Long.toString(safeDataBytes));
                 updates.put("size", Long.toString(apkBytes + safeDataBytes));
                 updates.put("dataPath", dataDir.getAbsolutePath());
+                updates.put("sourceApkPath", apk.getAbsolutePath());
+                updates.put("sourceApkSize", Long.toString(apk.length()));
+                updates.put("sourceApkModified", Long.toString(apk.lastModified()));
+                File marker = new File(dataDir, "nx2a-data.json");
+                updates.put("dataManifestModified", Long.toString(marker.isFile() ? marker.lastModified() : 0));
                 store.updateMeta(id, updates);
                 return;
             }
@@ -276,12 +288,45 @@ public final class LibraryManager {
         }
     }
 
+    /** Skip expensive APK parsing, hashing and data-pack walks when a scan sees an unchanged output. */
+    public boolean isKnownSourceSnapshot(File apk, File dataDir) {
+        if (apk == null || !apk.isFile()) return false;
+        String path = apk.getAbsolutePath();
+        String size = Long.toString(apk.length());
+        String modified = Long.toString(apk.lastModified());
+        String dataPath = dataDir == null ? "" : dataDir.getAbsolutePath();
+        File marker = dataDir == null ? null : new File(dataDir, "nx2a-data.json");
+        String markerModified = Long.toString(marker != null && marker.isFile() ? marker.lastModified() : 0);
+        for (String id : store.listGameIds()) {
+            try {
+                Properties p = store.readMeta(id);
+                if (p == null) continue;
+                if (path.equals(p.getProperty("sourceApkPath", ""))
+                        && size.equals(p.getProperty("sourceApkSize", ""))
+                        && modified.equals(p.getProperty("sourceApkModified", ""))
+                        && dataPath.equals(p.getProperty("dataPath", ""))
+                        && markerModified.equals(p.getProperty("dataManifestModified", ""))) return true;
+            } catch (IOException ignored) { }
+        }
+        return false;
+    }
+
+    /** Rename only the Library display title. It does not alter the APK or package name. */
+    public void renameGame(String gameId, String title) throws IOException {
+        if (title == null || title.trim().isEmpty()) throw new IOException("Enter a game name.");
+        String clean = title.trim();
+        if (clean.length() > 80) clean = clean.substring(0, 80);
+        Map<String, String> updates = new HashMap<>();
+        updates.put("title", clean);
+        store.updateMeta(gameId, updates);
+    }
+
     /** True when a saved game already has this APK checksum, so the same APK is never added twice. */
     public boolean hasSha(String sha256) {
         for (String id : store.listGameIds()) {
             try {
                 Properties p = store.readMeta(id);
-                if (p != null && sha256.equals(p.getProperty("sha256")) && store.verify(id)) return true;
+                if (p != null && sha256.equals(p.getProperty("sha256")) && store.isPresentAndSizeMatches(id)) return true;
             } catch (IOException e) {
                 // Unreadable record: treat as not matching.
             }
