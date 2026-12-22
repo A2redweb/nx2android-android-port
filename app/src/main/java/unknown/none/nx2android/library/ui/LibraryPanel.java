@@ -108,12 +108,25 @@ public final class LibraryPanel {
     public void refresh() { refresh(host.outputDir()); }
 
     public void refresh(File outputDir) {
+        refresh(outputDir, null);
+    }
+
+    /** Scan both the user's Port-tab output folder and the porter's configured output folder. */
+    public void refresh(File outputDir, File secondaryOutputDir) {
         final int generation = refreshGeneration.incrementAndGet();
         new Thread(() -> {
             ingest.scan(outputDir);
+            if (secondaryOutputDir != null && !sameDirectory(outputDir, secondaryOutputDir))
+                ingest.scan(secondaryOutputDir);
             List<LibraryManager.GameView> games = manager.list();
             main.post(() -> { if (generation == refreshGeneration.get()) render(games); });
         }, "library-refresh").start();
+    }
+
+    private boolean sameDirectory(File a, File b) {
+        if (a == null || b == null) return a == b;
+        try { return a.getCanonicalFile().equals(b.getCanonicalFile()); }
+        catch (IOException ignored) { return a.getAbsolutePath().equals(b.getAbsolutePath()); }
     }
 
     private void render(List<LibraryManager.GameView> games) {
