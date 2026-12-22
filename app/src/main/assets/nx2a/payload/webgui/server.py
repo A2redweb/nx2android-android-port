@@ -294,7 +294,7 @@ def start_job(argv, kind='', options=None):
 
     def run():
         try:
-            if kind in ('port', 'tools', 'install'):
+            if kind in ('port', 'tools', 'install', 'host'):
                 job_log('Preparing porter sources...')
                 if not need_porter(job_log): raise RuntimeError('porter installation or patch validation failed. See the porter sync messages above. The build was not started.')
             if CANCEL.is_set(): raise RuntimeError('Task cancelled during preparation. The porter process was not started.')
@@ -1052,6 +1052,15 @@ class H(BaseHTTPRequestHandler):
             try: args = build_port_args(o)
             except (ValueError, OSError, Exception) as e: return self.j({'started': False, 'error': str(e)})
             return self.j({'started': start_job([sys.executable, '-m', 'porter', *args], 'port', o)})
+        if u.path == '/api/host':
+            if job_active(): return self.j({'started': False, 'error': 'Wait for the current task to finish before updating a game's native runtime.'}, 409)
+            package = str(o.get('package') or '').strip()
+            if not re.fullmatch(r'[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+', package):
+                return self.j({'started': False, 'error': 'Choose an installed nx2android game with a valid Android package name.'}, 400)
+            try: jobs = min(8, max(1, int(o.get('jobs') or 3)))
+            except (TypeError, ValueError): jobs = 3
+            command = [sys.executable, '-m', 'porter', 'host', '--package', package, '--jobs', str(jobs), '--json']
+            return self.j({'started': start_job(command, 'host')})
         if u.path == '/api/install':   # the game data (and the APK, if it is not on the phone yet) over adb: the one way Android lets this app put files into Android/data
             if not adb_ready(): return self.j({'started': False, 'error': 'No adb device is connected. Open the Device tab: pair, connect, List devices, then try again.'})
             d = Path(o.get('data') or '')
