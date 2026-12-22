@@ -565,6 +565,34 @@ optional_patch('data pack file progress (pinned)', 'porter/datapack.py', 'NX2A_P
 """),
 ])
 
+# 5o. Parallel RomFS linking. Shared-storage copies are I/O-bound, so run them concurrently.
+optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_LINK', [
+('''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
+    n = b = 0
+    for root, _, files in os.walk(src):
+        for f in files:
+            s = Path(root) / f
+            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+            if on_file: on_file()
+    return n, b
+''', '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK
+    from concurrent.futures import ThreadPoolExecutor
+    paths = [Path(root) / f for root, _, files in os.walk(src) for f in files]
+    def _one(s):
+        link_or_copy(s, dst / s.relative_to(src))
+        return s.stat().st_size
+    n = b = 0
+    with ThreadPoolExecutor(max_workers=max(4, min(16, (os.cpu_count() or 4) * 2))) as pool:
+        for size in pool.map(_one, paths):
+            n += 1; b += size
+            if on_file: on_file()
+    return n, b
+'''),
+('''    total = sum(1 for _, src, _ in parts if src for p in src.rglob('*') if p.is_file())
+''', '''    total = sum(len(fs) for _, src, _ in parts if src for _, _, fs in os.walk(src))
+'''),
+])
+
 # 5n. Give the in-game pause/settings panel a restrained iOS-style light surface:
 # system blue selection, readable dark type, quiet separators, and clear inactive controls.
 _pause_edits = [

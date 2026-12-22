@@ -54,7 +54,7 @@ final class Tar {
                 if (data) skipData(in, size);
                 continue;
             }
-            File f = new File(root, clean);
+            File f = resolveInRoot(root, clean);
             switch (type) {
                 case '5':
                     f.mkdirs();
@@ -103,6 +103,31 @@ final class Tar {
             if (++entries % 4000 == 0) ProotService.log("  unpacked " + entries + " entries");
         }
         ProotService.log("  unpacked " + entries + " entries, done");
+    }
+
+    static File resolveInRoot(File root, String clean) throws IOException {
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(java.util.Arrays.asList(clean.split("/")));
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        int hops = 0;
+        while (!todo.isEmpty()) {
+            String part = todo.pollFirst();
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (part.equals("..")) { if (!out.isEmpty()) out.remove(out.size() - 1); continue; }
+            if (!todo.isEmpty()) {
+                String here = out.isEmpty() ? part : String.join("/", out) + "/" + part;
+                java.nio.file.Path physical = new File(root, here).toPath();
+                if (Files.isSymbolicLink(physical)) {
+                    if (++hops > 40) throw new IOException("too many symlinks resolving " + clean);
+                    String target = Files.readSymbolicLink(physical).toString();
+                    if (target.startsWith("/")) out.clear();
+                    String[] parts = target.split("/");
+                    for (int i = parts.length - 1; i >= 0; i--) todo.addFirst(parts[i]);
+                    continue;
+                }
+            }
+            out.add(part);
+        }
+        return out.isEmpty() ? root : new File(root, String.join("/", out));
     }
 
     private static String clean(String n) {

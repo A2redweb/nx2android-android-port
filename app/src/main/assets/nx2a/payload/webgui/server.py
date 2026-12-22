@@ -570,6 +570,8 @@ def remove_paths(paths):
     out = []
     for raw in paths:
         p = Path(os.path.abspath(str(raw)))   # tidies .. and double slashes, does not follow a final symlink
+        # Resolve parent symlinks so deletion cannot be redirected outside allowed storage.
+        p = Path(os.path.realpath(str(p.parent))) / p.name if p.name else p
         s = str(p)
         if not s.startswith(('/root/', '/sdcard/', '/storage/')) or p in PROTECTED or (s.startswith('/storage/') and (len(p.parts) < 4 or s.startswith(('/storage/emulated/0/Android', '/storage/self')) and len(p.parts) < 5)) or s in ('/storage/emulated/0', '/storage/emulated/legacy'):
             out.append((s, 'not allowed')); continue

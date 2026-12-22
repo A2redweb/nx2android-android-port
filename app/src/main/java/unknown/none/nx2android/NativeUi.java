@@ -550,9 +550,9 @@ final class NativeUi {
         Button updatePorter = primary("Check for porter updates");
         addAction(porter, updatePorter, "Downloads and validates the latest compatible porter in the background.", 9);
         updatePorter.setOnClickListener(v -> {
-            updatePorter.setEnabled(false);
+            setBusy(updatePorter, true);
             post("/api/repair", new JSONObject(), r -> {
-                updatePorter.setEnabled(true);
+                setBusy(updatePorter, false);
                 if (r.optBoolean("started")) {
                     toast("Porter update started. Follow it in Builds.");
                     showPage("activity");
@@ -583,7 +583,7 @@ final class NativeUi {
             LinearLayout storage = card();
             storage.addView(text("Storage", 18, TEXT, true));
             addTop(storage, text("Remove temporary build files without touching finished APKs or exported game data.", 13, MUTED, false), 7);
-            Button clean = pill("Remove temporary files", false);
+            Button clean = destructive("Remove temporary files");
             addAction(storage, clean, "Only temporary working files are eligible for cleanup.", 8);
             clean.setOnClickListener(v -> post("/api/clean", new JSONObject(), r -> toast(r.optString("freed", "Cleanup finished"))));
             pageHost.addView(storage);
@@ -733,7 +733,7 @@ final class NativeUi {
         addTop(connect, connectHost, 10);
         Button connectButton = pill("Connect now", false);
         Button autoButton = pill("Reconnect automatically", false);
-        Button forgetButton = pill("Forget paired device", false);
+        Button forgetButton = destructive("Forget paired device");
         addAction(connect, connectButton, "Connects to the paired device using its connection port.", 9);
         addAction(connect, autoButton, "Reconnects to the saved device when Wireless debugging is available.", 8);
         addAction(connect, forgetButton, "Clears the saved pairing so automatic reconnection stops.", 8);
@@ -810,7 +810,7 @@ final class NativeUi {
         buildProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(BLUE));
         buildProgress.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(SURFACE_2));
         addTop(progress, buildProgress, 8);
-        Button cancel = pill("Cancel task", false);
+        Button cancel = destructive("Cancel task");
         addAction(progress, cancel, "Stops the active task. Completed output files are left untouched.", 12);
         cancel.setOnClickListener(v -> post("/api/cancel", new JSONObject(), r -> toast(r.optString("msg", "Cancellation requested"))));
         currentTaskCard = progress;
@@ -1317,6 +1317,25 @@ final class NativeUi {
         header.addView(done);
         panel.addView(header);
 
+        View.OnTouchListener swipeDown = new View.OnTouchListener() {
+            private float startY;
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: startY = e.getRawY(); return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        panel.setTranslationY(Math.max(0, e.getRawY() - startY)); return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        if (panel.getTranslationY() > dp(120)) dialog.dismiss();
+                        else panel.animate().translationY(0).setDuration(200).start();
+                        return true;
+                }
+                return false;
+            }
+        };
+        grabber.setOnTouchListener(swipeDown);
+        header.setOnTouchListener(swipeDown);
+
         ScrollView scroll = new ScrollView(activity);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
@@ -1403,19 +1422,24 @@ final class NativeUi {
 
         g = sectionGroup(body, "App");
         addItem(g, rowText("nx2android", "Native Android interface · Local porter service"));
-        Button reset = pill("Reset appearance settings", false);
+        Button reset = destructive("Reset appearance settings");
         addItem(g, reset);
         addItem(g, text("Restores the theme, accent, spacing, motion, and haptic preferences to their defaults.", 12, MUTED, false));
-        reset.setOnClickListener(v -> new android.app.AlertDialog.Builder(activity)
-                .setTitle("Reset appearance?")
-                .setMessage("Theme, accent and interface preferences return to defaults. Porting settings stay unchanged.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Reset", (d, which) -> {
-                    preferences.edit().remove("theme").remove("accent").remove("compact").remove("reduce_motion").remove("haptics").apply();
-                    themeMode = "system"; accentName = "blue"; compactMode = false; reduceMotion = false; hapticsEnabled = true;
-                    applyAppearance(); toast("Appearance settings reset");
-                    dialog.dismiss();
-                }).show());
+        reset.setOnClickListener(v -> {
+            android.app.AlertDialog confirm = new android.app.AlertDialog.Builder(activity)
+                    .setTitle("Reset appearance?")
+                    .setMessage("Theme, accent and interface preferences return to defaults. Porting settings stay unchanged.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Reset", (d, which) -> {
+                        preferences.edit().remove("theme").remove("accent").remove("compact").remove("reduce_motion").remove("haptics").apply();
+                        themeMode = "system"; accentName = "blue"; compactMode = false; reduceMotion = false; hapticsEnabled = true;
+                        applyAppearance(); toast("Appearance settings reset");
+                        dialog.dismiss();
+                    }).create();
+            confirm.show();
+            confirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                    .setTextColor(isDarkPalette() ? 0xFFFF453A : 0xFFFF3B30);
+        });
 
         dialog.setContentView(panel);
         dialog.show();
@@ -1534,7 +1558,7 @@ final class NativeUi {
             dot.setBackground(d);
             slot.addView(dot, new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
             slot.setOnClickListener(v -> callback.changed(name));
-            swatches.addView(slot, new LinearLayout.LayoutParams(0, dp(40), 1));
+            swatches.addView(slot, new LinearLayout.LayoutParams(0, dp(48), 1));  // 48dp minimum touch target
         }
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-1, -2);
         swLp.topMargin = dp(8);
@@ -1699,10 +1723,21 @@ final class NativeUi {
     private Button pill(String label, boolean primary) {
         Button b = new Button(activity);
         b.setText(label); b.setAllCaps(false); b.setTextSize(15); b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(46));
+        b.setTextColor(primary ? Color.WHITE : BLUE); b.setPadding(dp(13), dp(8), dp(13), dp(8)); b.setMinHeight(dp(48));
         b.setElevation(0f); b.setStateListAnimator(null);
-        addButtonFeedback(b, primary ? CORAL : tint(BLUE, isDarkPalette() ? 0x32 : 0x18), 12);
+        addButtonFeedback(b, primary ? CORAL : tint(BLUE, 0x24), 13);
         return b;
+    }
+    private Button destructive(String label) {
+        int red = isDarkPalette() ? 0xFFFF453A : 0xFFFF3B30;
+        Button b = pill(label, false);
+        b.setTextColor(red);
+        addButtonFeedback(b, tint(red, 0x24), 13);
+        return b;
+    }
+    private void setBusy(View view, boolean busy) {
+        view.setEnabled(!busy);
+        view.setAlpha(busy ? .4f : 1f);
     }
     private GradientDrawable round(int color, int radius, int stroke, int strokeDp) {
         GradientDrawable d = new GradientDrawable();

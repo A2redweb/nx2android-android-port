@@ -44,6 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Run payload regression tests
+        run: python3 -m unittest discover -s tests/python -v
       - name: Validate bundled payload scripts
         run: |
           python3 - <<'PY'
@@ -73,6 +75,19 @@ jobs:
           curl --retry 3 --retry-all-errors --retry-delay 2 -fsSL "https://codeload.github.com/shirai91/nx2android/tar.gz/refs/heads/main" | tar -xz --strip-components=1 -C /tmp/nx2a-upstream-main
           echo "Validating porter upstream main"
           python3 app/src/main/assets/nx2a/payload/apply_patches.py /tmp/nx2a-upstream-main
+      - name: Run tar extractor tests (JVM)
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/tartest"
+          rm -rf "$out"; mkdir -p "$out/classes"
+          python3 tests/java/make_fixtures.py "$out/fixtures"
+          javac -encoding UTF-8 -d "$out/classes" \
+            tests/java/stubs/android/system/Os.java \
+            tests/java/stubs/unknown/none/nx2android/ProotService.java \
+            app/src/main/java/unknown/none/nx2android/Tar.java \
+            tests/java/nx2android/TarTest.java
+          java -cp "$out/classes" unknown.none.nx2android.TarTest "$out/fixtures"
+
       - name: Build APK on every main push and pull request
         id: chg
         run: |
