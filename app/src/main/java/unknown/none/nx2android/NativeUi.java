@@ -476,7 +476,7 @@ final class NativeUi {
         TextView kicker = text("YOUR WORKSPACE", 11, BLUE, true);
         kicker.setLetterSpacing(.12f);
         hero.addView(kicker);
-        TextView headline = text("What would you like\\nto build today?", 25, TEXT, true);
+        TextView headline = text("What would you like\nto build today?", 25, TEXT, true);
         headline.setLetterSpacing(-.035f);
         addTop(hero, headline, 9);
         addTop(hero, text("Choose a game, review the options, and create an Android build. Your exports stay here when the task finishes.", 14, MUTED, false), 8);
