@@ -334,6 +334,35 @@ public class MainActivity extends Activity {
         return root;
     }
 
+    /**
+     * Keep raw installer output in the expandable diagnostics panel. The main
+     * onboarding status should describe the task, not expose apt/pip internals.
+     */
+    private String friendlySetupStage(String snapshot) {
+        String log = snapshot == null ? "" : snapshot.toLowerCase(java.util.Locale.ROOT);
+        if (log.contains("error:") || ProotService.failed)
+            return "Setup couldn't finish. Open the technical log for details.";
+        if (log.contains("[setup] finished"))
+            return "Build tools are installed. Starting the nx2android workspace…";
+        if (log.contains("[setup] cleaning package indexes"))
+            return "Finishing installation and checking the required components…";
+        if (log.contains("[setup] creating python environment"))
+            return "Setting up the Python environment…";
+        if (log.contains("[setup] installing system packages"))
+            return "Installing system build tools…";
+        if (log.contains("[setup] refreshing package indexes"))
+            return "Preparing the required downloads…";
+        if (log.contains("installing the build tools"))
+            return "Installing the build tools. This can take several minutes…";
+        if (log.contains("first run: unpacking ubuntu"))
+            return "Preparing the Linux workspace…";
+        if (log.contains("starting the gui") || log.contains("starting nx2android"))
+            return "Starting the nx2android workspace…";
+        if (log.contains("preparing the porter") || log.contains("downloading the porter"))
+            return "Preparing the game-porting components…";
+        return "Preparing your workspace…";
+    }
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (ProotService.ready) {
@@ -350,11 +379,7 @@ public class MainActivity extends Activity {
                     logView.setText(snapshot);
                     lastLogSnapshot = snapshot;
                     if (wasAtBottom && scroll.getVisibility() == View.VISIBLE) scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-                    String[] lines = snapshot.split("\\n");
-                    for (int i = lines.length - 1; i >= 0; i--) {
-                        String line = lines[i].trim();
-                        if (!line.isEmpty()) { setupStage.setText(line.length() > 100 ? line.substring(0, 100) + "…" : line); break; }
-                    }
+                    setupStage.setText(friendlySetupStage(snapshot));
                 }
             }
             h.postDelayed(this, 800);
