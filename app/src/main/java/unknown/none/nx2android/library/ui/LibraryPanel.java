@@ -230,6 +230,7 @@ public final class LibraryPanel {
             if (new File(dataPack, "baseline/extents.json").isFile())
                 actions.addView(action("Update", BLUE, v -> host.updateGame(g)));
         }
+        actions.addView(action("Settings", MUTED, v -> showGameSettings(g)));
         if (g.saved) {
             actions.addView(action("Export", MUTED, v -> export(g)));
         } else card.addView(text("Saved APK is missing or damaged. The installed game can still be launched.", 13, RED, false));
@@ -277,6 +278,55 @@ public final class LibraryPanel {
             String out = msg;
             main.post(() -> toast(out));
         }, "library-export").start();
+    }
+
+    private void showGameSettings(LibraryManager.GameView g) {
+        LinearLayout content = new LinearLayout(ctx);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(8), dp(20), dp(4));
+        content.addView(text("Game details", 14, MUTED, true));
+        content.addView(text("Package: " + (g.packageName.isEmpty() ? "Unknown" : g.packageName), 14, TEXT, false), lp(0, 8, 0, 0));
+        if (!g.gameVersion.isEmpty()) content.addView(text("Game version: " + g.gameVersion, 14, TEXT, false), lp(0, 6, 0, 0));
+        if (!g.titleId.isEmpty()) content.addView(text("Title ID: " + g.titleId, 14, TEXT, false), lp(0, 6, 0, 0));
+        if (!g.dataPath.isEmpty()) content.addView(text("Data pack: " + g.dataPath, 12, MUTED, false), lp(0, 8, 0, 0));
+        EditText rename = new EditText(ctx);
+        rename.setSingleLine(true);
+        rename.setText(g.title);
+        rename.setSelectAllOnFocus(true);
+        rename.setHint("Game name");
+        rename.setTextColor(TEXT);
+        rename.setHintTextColor(MUTED);
+        rename.setPadding(dp(12), dp(10), dp(12), dp(10));
+        rename.setBackground(roundInput());
+        content.addView(text("Library name", 14, MUTED, true), lp(0, 16, 0, 4));
+        content.addView(rename, lp(0, 0, 0, 4));
+        AlertDialog dialog = new AlertDialog.Builder(ctx)
+                .setTitle("Game settings")
+                .setView(content)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String value = rename.getText() == null ? "" : rename.getText().toString().trim();
+            if (value.isEmpty()) { rename.setError("Enter a game name"); return; }
+            new Thread(() -> {
+                try {
+                    manager.renameGame(g.gameId, value);
+                    main.post(() -> { dialog.dismiss(); refresh(); toast("Game settings saved"); });
+                } catch (Exception e) {
+                    main.post(() -> rename.setError(e.getMessage()));
+                }
+            }, "library-game-settings").start();
+        }));
+        dialog.show();
+    }
+
+    private android.graphics.drawable.Drawable roundInput() {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(SURFACE);
+        d.setCornerRadius(dp(10));
+        d.setStroke(dp(1), 0x33000000);
+        return d;
     }
 
     private void confirmRemove(LibraryManager.GameView g) {
