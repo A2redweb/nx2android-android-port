@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """nx2android phone GUI: a local web app (stdlib only) that drives `python -m porter`. Only the app itself can use it: a random token, a Host check and a same-site cookie guard every request."""
-import contextlib, glob, hashlib, hmac, http.cookies, io, json, os, re, select, signal, subprocess, sys, threading, time
+import contextlib, glob, hashlib, hmac, http.cookies, io, json, os, re, select, signal, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -54,6 +54,9 @@ PORTER_READY_SHA = ''
 PREBUILT_ENV_CACHE = {}
 LOCK = threading.Lock()
 CANCEL = threading.Event()
+DRIVER_CATALOG_CACHE = {'at': 0.0, 'release': None, 'raw': None, 'error': ''}
+DRIVER_INSPECTIONS = {}
+DRIVER_CATALOG_API = 'https://api.github.com/repos/TomerGamerTV/adreno-vulkan-drivers/releases/latest'
 
 
 def job_active():
@@ -653,8 +656,119 @@ def build_port_args(o):
     for flag in ('touch', 'fps60', 'experimental', 'install', 'replace_signer'):
         if o.get(flag): a.append('--' + flag.replace('_', '-'))
     if o.get('jobs'): a += ['--jobs', str(min(8, max(1, int(o['jobs']))))]
-    if (o.get('vulkan_driver') or '').strip(): a += ['--vulkan-driver', o['vulkan_driver']]
+    driver = str(o.get('vulkan_driver') or '').strip()
+    if driver == 'auto':
+        cached = DRIVER_INSPECTIONS.get(str(Path(o['folder']).resolve()), {})
+        driver = auto_driver_for_game(cached).get('driver', '')
+    if driver: a += ['--vulkan-driver', driver]
     return a
+
+
+def device_graphics_info():
+    gpu = str(os.environ.get('NX2A_DEVICE_GPU') or '').strip()
+    soc = str(os.environ.get('NX2A_DEVICE_SOC') or '').strip()
+    model = str(os.environ.get('NX2A_DEVICE_MODEL') or '').strip()
+    m = re.search(r'Adreno\s*(?:\(TM\)\s*)?(\d{3,4})', gpu, re.I)
+    number = int(m.group(1)) if m else 0
+    family = f'Adreno {number // 100}xx' if number else ('Mali' if 'mali' in gpu.lower() else 'unknown')
+    return {'gpu': gpu or 'Not detected', 'family': family, 'soc': soc or 'Not reported',
+            'model': model or 'Android device', 'android_api': os.environ.get('NX2A_ANDROID_API', ''),
+            'abi': os.environ.get('NX2A_DEVICE_ABI', ''), 'turnip_supported': 600 <= number < 800}
+
+
+def driver_catalog(force=False):
+    now = time.time()
+    if not force and DRIVER_CATALOG_CACHE['release'] and now - DRIVER_CATALOG_CACHE['at'] < 900:
+        return DRIVER_CATALOG_CACHE['release']
+    request = urllib.request.Request(DRIVER_CATALOG_API, headers={
+        'Accept': 'application/vnd.github+json', 'User-Agent': 'nx2android-driver-manager'})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            release = json.loads(response.read(2 * 1024 * 1024).decode('utf-8'))
+        assets = []
+        for asset in release.get('assets', []):
+            name = str(asset.get('name') or '')
+            digest = str(asset.get('digest') or '')
+            if not name.lower().endswith('.zip') or not digest.startswith('sha256:'):
+                continue
+            assets.append({'id': int(asset['id']), 'name': name, 'size': int(asset.get('size') or 0),
+                           'sha256': digest.split(':', 1)[1], 'downloads': int(asset.get('download_count') or 0)})
+        result = {'ok': True, 'source': 'TomerGamerTV/adreno-vulkan-drivers',
+                  'release': release.get('tag_name', ''), 'published_at': release.get('published_at', ''),
+                  'release_url': release.get('html_url', ''),
+                  'support': 'Adreno 6xx and 7xx. Not for Mali or PowerVR.',
+                  'drivers': assets, 'device': device_graphics_info()}
+        DRIVER_CATALOG_CACHE.update(at=now, release=result, raw=release, error='')
+        return result
+    except Exception as error:
+        DRIVER_CATALOG_CACHE['error'] = str(error)
+        return {'ok': False, 'error': f'Could not load the Turnip catalogue: {error}',
+                'source': 'TomerGamerTV/adreno-vulkan-drivers', 'drivers': [],
+                'device': device_graphics_info()}
+
+
+def download_catalog_driver(asset_id):
+    catalog = driver_catalog()
+    release = DRIVER_CATALOG_CACHE.get('raw') or {}
+    asset = next((a for a in release.get('assets', []) if str(a.get('id')) == str(asset_id)), None)
+    if not catalog.get('ok') or not asset:
+        raise ValueError('That driver is not in the verified latest catalogue. Refresh the list and try again.')
+    name = str(asset.get('name') or '')
+    url = str(asset.get('browser_download_url') or '')
+    digest = str(asset.get('digest') or '')
+    size = int(asset.get('size') or 0)
+    prefix = 'https://github.com/TomerGamerTV/adreno-vulkan-drivers/releases/download/'
+    if not name.lower().endswith('.zip') or not url.startswith(prefix) or not digest.startswith('sha256:'):
+        raise ValueError('The catalogue entry is missing a trusted download URL or SHA-256 digest.')
+    if size <= 0 or size > 100 * 1024 * 1024:
+        raise ValueError('The driver archive size is outside the allowed 1–100 MB range.')
+    root = GAMES / '_drivers' / 'downloads'
+    root.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', name)
+    temp = root / (safe_name + '.part')
+    final = root / safe_name
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'nx2android-driver-manager'})
+        h = hashlib.sha256()
+        total = 0
+        with urllib.request.urlopen(req, timeout=90) as response, temp.open('wb') as stream:
+            while True:
+                block = response.read(1024 * 1024)
+                if not block: break
+                total += len(block)
+                if total > size or total > 100 * 1024 * 1024:
+                    raise ValueError('The downloaded driver archive exceeded its published size.')
+                h.update(block)
+                stream.write(block)
+        if total != size or h.hexdigest().lower() != digest.split(':', 1)[1].lower():
+            raise ValueError('Driver archive verification failed. The file was not installed.')
+        temp.replace(final)
+        staged = stage_driver(str(final))
+        from porter import config as porter_config
+        porter_config.set_value('turnip', staged)
+        return {'ok': True, 'path': staged, 'name': name, 'sha256': h.hexdigest(),
+                'message': 'Driver downloaded, SHA-256 verified, and saved as the Turnip default.'}
+    finally:
+        for item in (temp, final):
+            try: item.unlink()
+            except OSError: pass
+
+
+def auto_driver_for_game(info):
+    if not isinstance(info, dict):
+        return {'driver': '', 'reason': 'No game profile data; use Android system Vulkan.'}
+    device = device_graphics_info()
+    android = info.get('android') if isinstance(info.get('android'), dict) else {}
+    configured = str(cfg().get('turnip') or '').strip()
+    installed = Path(configured).is_file() if configured else False
+    if android.get('vulkan_driver') == 'turnip':
+        return {'driver': '', 'reason': 'The game profile requests Turnip. The porter will use the saved Turnip default if installed.'}
+    title_id = str(info.get('title_id') or '').upper()
+    if title_id == '010051F0207B2000' and device.get('family') == 'Adreno 7xx':
+        if installed:
+            return {'driver': configured, 'reason': 'Known Adreno compute-pipeline crash in the supplied log. Use the installed Turnip driver for this game.'}
+        return {'driver': '', 'reason': 'Known Adreno compute-pipeline crash in the supplied log. Install a compatible Turnip driver to apply the alternate-driver workaround; otherwise Android system Vulkan is used.'}
+    return {'driver': '', 'reason': 'No verified game-specific override exists. Keep the game profile default and Android system Vulkan.'}
 
 
 def driver_inventory():
@@ -675,13 +789,13 @@ def driver_inventory():
             with path.open('rb') as stream: header = stream.read(20)
             if len(header) < 20 or header[:4] != b'\x7fELF' or header[4] != 2 or int.from_bytes(header[18:20], 'little') != 183: continue
             seen.add(path)
-            drivers.append({'name': path.name, 'path': str(path), 'kind': 'turnip' if path.name == 'libvulkan_freedreno.so' else 'custom'})
+            drivers.append({'name': path.name, 'path': str(path), 'kind': 'turnip' if path.name in ('libvulkan_freedreno.so', 'vulkan.turnip.so') else 'custom'})
         except OSError:
             continue
     drivers.sort(key=lambda item: (item['kind'] != 'turnip', item['name'].lower(), item['path']))
     turnip = next((d['path'] for d in drivers if d['path'] == configured), next((d['path'] for d in drivers if d['kind'] == 'turnip'), ''))
     return {'drivers': drivers, 'turnip_path': turnip, 'turnip_available': bool(turnip),
-            'system': {'name': 'Android system Vulkan', 'available': True}}
+            'system': {'name': 'Android system Vulkan', 'available': True}, 'device': device_graphics_info()}
 
 
 def last_build_log():
@@ -777,6 +891,7 @@ class H(BaseHTTPRequestHandler):
                 return self.j(DOCTOR['result'] or {'error': 'Environment check returned no result. Tap Re-check to try again.'})
         if u.path == '/api/config': return self.j(cfg())
         if u.path == '/api/drivers': return self.j(driver_inventory())
+        if u.path == '/api/drivers/catalog': return self.j(driver_catalog(q.get('refresh', ['0'])[0] == '1'))
         if u.path == '/api/keys/check': return self.j(check_required_key('key_area_key_application_15'))
         if u.path == '/api/lastlog': return self.j(last_build_log())
         if u.path == '/api/work': return self.j(work_inventory())
@@ -810,6 +925,10 @@ class H(BaseHTTPRequestHandler):
             if o.get('key') not in ('keys', 'out'): return self.j({'ok': False, 'msg': 'unknown setting'})
             if o.get('key') == 'keys': o['value'] = norm_keys_path(o.get('value', ''))
             out, err, c = porter('config', o['key'], o['value']); return self.j({'ok': c == 0, 'msg': (err or out)[-300:]})
+        if u.path == '/api/drivers/download':
+            if job_active(): return self.j({'ok': False, 'error': 'Wait for the current build task to finish before installing a driver.'}, 409)
+            try: return self.j(download_catalog_driver(o.get('asset_id')))
+            except Exception as e: return self.j({'ok': False, 'error': str(e)}, 400)
         if u.path == '/api/drivers':
             if job_active(): return self.j({'ok': False, 'error': 'Wait for the current port or build task to finish before changing the Turnip default.'}, 409)
             try:
@@ -832,7 +951,12 @@ class H(BaseHTTPRequestHandler):
         if u.path == '/api/tools': return self.j({'started': start_job([sys.executable, str(HERE.parent / 'fast_tools.py')], 'tools')})
         if u.path == '/api/inspect':
             out, err, c = porter('inspect', stage_folder(o['folder']), '--json')
-            try: return self.j(json.loads(out))
+            try:
+                result = json.loads(out)
+                if isinstance(result, dict) and not result.get('error'):
+                    result['driver_advice'] = auto_driver_for_game(result)
+                    DRIVER_INSPECTIONS[str(Path(o['folder']).resolve())] = result
+                return self.j(result)
             except ValueError: return self.j({'error': (err or out)[-600:]})
         if u.path == '/api/port':
             try: args = build_port_args(o)
