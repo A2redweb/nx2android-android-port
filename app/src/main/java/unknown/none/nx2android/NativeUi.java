@@ -73,6 +73,7 @@ final class NativeUi {
     private ProgressBar setupProgress;
     private EditText pairHost, pairCode, connectHost;
     private ProgressBar buildProgress;
+    private View currentTaskCard;
     private boolean polling;
     private boolean setupComplete;
     private Button setupEntry;
@@ -563,11 +564,14 @@ final class NativeUi {
         Button updatePorter = primary("Update porter now");
         addAction(porter, updatePorter, "Fetches the latest compatible porter and validates the local patches.", 11);
         updatePorter.setOnClickListener(v -> {
-            updatePorter.setEnabled(false);
             post("/api/repair", new JSONObject(), r -> {
-                updatePorter.setEnabled(true);
-                toast(r.optString("msg", r.optString("error", "Porter update finished")));
-                refreshDoctor();
+                if (r.optBoolean("started")) {
+                    toast("Porter update started. Follow its progress in Activity.");
+                    showPage("activity");
+                    refreshActivity();
+                } else {
+                    toast(r.optString("error", "A task is already running."));
+                }
             });
         });
         pageHost.addView(porter);
@@ -781,6 +785,7 @@ final class NativeUi {
         Button cancel = pill("Cancel task", false);
         addAction(progress, cancel, "Stops the active task. Completed output files are left untouched.", 12);
         cancel.setOnClickListener(v -> post("/api/cancel", new JSONObject(), r -> toast(r.optString("msg", "Cancellation requested"))));
+        currentTaskCard = progress;
         pageHost.addView(progress);
 
         LinearLayout logs = card();
@@ -1146,13 +1151,31 @@ final class NativeUi {
             } catch (Exception ignored) {
                 String lower = line.toLowerCase(java.util.Locale.ROOT);
                 if (lower.contains("error") || lower.contains("failed") || lower.contains("exception") || lower.contains("traceback") || lower.contains("could not start")) appendPrettyBuildLine("! " + line);
-                else if (line.startsWith("Preparing ready-made") || line.startsWith("downloading the porter") || line.startsWith("porter archive downloaded")) appendPrettyBuildLine(line);
+                else if (line.startsWith("Preparing ready-made") || line.startsWith("downloading the porter") ||
+                        line.startsWith("porter archive downloaded") || line.startsWith("extracting") ||
+                        line.startsWith("porter ") || line.startsWith("cannot ask GitHub") ||
+                        line.startsWith("existing porter") || line.startsWith("keeping the working porter") ||
+                        line.startsWith("our patches")) appendPrettyBuildLine(line);
             }
         }
         since = next;
         if (lastBuildOutput.length() > 60000) lastBuildOutput = lastBuildOutput.substring(lastBuildOutput.length() - 40000);
         if (lastBuildPrettyOutput.length() > 20000) lastBuildPrettyOutput = lastBuildPrettyOutput.substring(lastBuildPrettyOutput.length() - 14000);
         if (buildLog != null) buildLog.setText(showTechnicalBuildLog ? lastBuildOutput : lastBuildPrettyOutput);
+        if (r.optBoolean("done")) {
+            lastBuildOutput = "";
+            lastBuildPrettyOutput = "";
+            if (buildLog != null) buildLog.setText("Build steps will appear here when a task starts.");
+            if (currentTaskCard != null) currentTaskCard.setVisibility(View.GONE);
+            if (buildStage != null) buildStage.setText("No active task");
+            if (buildElapsed != null) buildElapsed.setText("Elapsed: —");
+            if (buildFiles != null) {
+                buildFiles.setText("Files processed: —");
+                buildFiles.setVisibility(View.GONE);
+            }
+            if (buildPercent != null) buildPercent.setText("—");
+            if (buildProgress != null) buildProgress.setProgress(0);
+        }
     }
 
     private void appendPrettyBuildLine(String line) {
@@ -1171,14 +1194,22 @@ final class NativeUi {
     private void updateSummary(JSONObject r) {
         if (buildStage == null) return;
         boolean running = r.optBoolean("running");
-        if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
-        String stage = r.optString("stage", running ? "Working…" : "No active task");
-        buildStage.setText(stage);
-        if (buildPercent != null) {
-            if (r.isNull("frac")) {
-                buildPercent.setText(running ? "Working…" : r.isNull("code") ? "—" : (r.optInt("code") == 0 ? "Completed" : "Stopped"));
-                if (!running && buildProgress != null) buildProgress.setProgress(r.optInt("code") == 0 ? 1000 : 0);
+        if (currentTaskCard != null) currentTaskCard.setVisibility(running ? View.VISIBLE : View.GONE);
+        if (!running) {
+            buildStage.setText("No active task");
+            if (buildElapsed != null) buildElapsed.setText("Elapsed: —");
+            if (buildPercent != null) buildPercent.setText("—");
+            if (buildProgress != null) buildProgress.setProgress(0);
+            if (buildFiles != null) {
+                buildFiles.setText("Files processed: —");
+                buildFiles.setVisibility(View.GONE);
             }
+            return;
+        }
+        if (buildElapsed != null) buildElapsed.setText(elapsedLabel(r.optDouble("started_at", 0)));
+        buildStage.setText(r.optString("stage", "Working…"));
+        if (buildPercent != null) {
+            if (r.isNull("frac")) buildPercent.setText("Working…");
             else {
                 int pct = (int)(r.optDouble("frac") * 100);
                 buildPercent.setText(pct + "%");
