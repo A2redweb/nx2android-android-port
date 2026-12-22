@@ -968,8 +968,9 @@ final class NativeUi {
                 if (ok) good++;
                 if (req) { required++; if (!ok) missing++; }
                 details.append(ok ? "✓  " : req ? "•  " : "○  ")
-                        .append(c.optString("name")).append("\n")
-                        .append(c.optString("detail")).append("\n\n");
+                        .append(c.optString("name"))
+                        .append(ok ? "  ·  Ready" : req ? "  ·  Needs attention" : "  ·  Optional")
+                        .append("\n");
             }
             int pct = checks.length() == 0 ? 0 : (int)(1000L * good / checks.length());
             boolean complete = checks.length() > 0 && missing == 0;
