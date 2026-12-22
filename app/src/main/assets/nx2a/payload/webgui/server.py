@@ -720,6 +720,9 @@ def driver_catalog(force=False):
 
 
 def download_catalog_driver(asset_id):
+    device = device_graphics_info()
+    if device.get('family') not in ('unknown', 'Adreno 6xx', 'Adreno 7xx'):
+        raise ValueError(f'Mesa Turnip from this catalogue supports Adreno 6xx/7xx, not {device.get("gpu", "this GPU")}. Keep Android system Vulkan.')
     catalog = driver_catalog()
     release = DRIVER_CATALOG_CACHE.get('raw') or {}
     asset = next((a for a in release.get('assets', []) if str(a.get('id')) == str(asset_id)), None)
