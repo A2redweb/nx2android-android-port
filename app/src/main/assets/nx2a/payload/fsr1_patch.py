@@ -73,7 +73,7 @@ static int g_sr_dead;
 typedef struct {
     float vp[4], dst[4], uv[4], flip, sharp;
     uint32_t pad[2], con[16];
-} sr_push;
+} sr_push;   // NX2A_FSR1_EASU
 
 static uint32_t sr_fsr1_bits(float value) {
     union { float f; uint32_t u; } bits;
