@@ -126,6 +126,8 @@ if NX2A_ARM_HOST:
             print('arm host c++: not needed')
         else:
             print('arm host build: FAILED (legacy host-tool anchors changed)'); failed += 1
+    elif 'def host_dir(base, tool):' in _build_source and 'linux-aarch64' in _build_source:
+        print('arm host build: upstream host_dir already supports native linux-aarch64 tools')
     else:
         print('arm host build: FAILED (unsupported upstream host-tool layout)'); failed += 1
 
@@ -241,8 +243,8 @@ patch('survey census skipped', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_C
 
 # 5e. stripping the host library only makes it smaller: the Ubuntu strip could not read the library's architecture for Rune Factory (the build then stopped), so a failed strip is no longer an error
 patch('strip optional', 'nxnative/dm/android/build.py', 'NX2A_STRIPOPT', [
-("""if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)""",
- """if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)  # NX2A_STRIPOPT"""),
+("""subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)""",
+ """subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)  # NX2A_STRIPOPT"""),
 ])
 
 # 5f. this app's own Android keys for an experimental port (profiles/<title id>.android.tsv: env rows and the like), added once to the android.tsv the porter writes; a game upstream has an android.tsv for never gets them
@@ -367,7 +369,9 @@ if _retry_build.is_file():
         print('retry crashed tools: already')
     else:
         _imports = ["import argparse, concurrent.futures as cf, os, platform, re, subprocess, sys",
-                    "import argparse, concurrent.futures as cf, os, re, subprocess, sys"]
+                    "import argparse, concurrent.futures as cf, os, re, subprocess, sys",
+                    "import argparse, concurrent.futures as cf, os, platform, re, shutil, subprocess, sys",
+                    "import argparse, concurrent.futures as cf, os, re, shutil, subprocess, sys"]
         _line = next((x for x in _imports if _rs.count(x) == 1), None)
         if _line:
             _retry = """
