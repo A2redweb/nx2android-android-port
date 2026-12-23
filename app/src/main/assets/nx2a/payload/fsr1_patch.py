@@ -423,15 +423,18 @@ static void sr_fsr1_constants(sr_push *p, float viewport_w, float viewport_h, fl
     front_path = repo / "nxnative/dm/android/front_android.c"
     if front_path.is_file():
         front = front_path.read_text(encoding="utf-8")
-        front, state = _replace_once(
-            front,
-            "static _Atomic int g_set_sr;",
-            "static _Atomic int g_set_sr = 1;   // NX2A_FSR1_DEFAULT: enabled until the player turns it off",
-            "FSR default preference",
-            "NX2A_FSR1_DEFAULT",
-        )
-        print(f"FSR default preference: {state}")
-        front_path.write_text(front, encoding="utf-8", newline="\n")
+        if "static _Atomic int g_set_sr;" in front or "NX2A_FSR1_DEFAULT" in front:
+            front, state = _replace_once(
+                front,
+                "static _Atomic int g_set_sr;",
+                "static _Atomic int g_set_sr = 1;   // NX2A_FSR1_DEFAULT: enabled until the player turns it off",
+                "FSR default preference",
+                "NX2A_FSR1_DEFAULT",
+            )
+            print(f"FSR default preference: {state}")
+            front_path.write_text(front, encoding="utf-8", newline="\n")
+        else:
+            print("FSR default preference: legacy renderer uses automatic EASU by default")
 
     present_path.write_text(present, encoding="utf-8", newline="\n")
     print("FSR 1 EASU integration: ready (native blit fallback retained)")
