@@ -7,9 +7,9 @@ changes, setup fails loudly instead of shipping a partially patched renderer.
 from pathlib import Path
 
 
-def _replace_once(source, old, new, label):
+def _replace_once(source, old, new, label, marker=None):
     count = source.count(old)
-    if count == 0 and new.splitlines()[0] in source:
+    if count == 0 and marker and marker in source:
         return source, "already"
     if count != 1:
         raise RuntimeError(f"{label}: expected one source anchor, found {count}")
@@ -34,14 +34,14 @@ def apply(repo, payload):
         build,
         "for sh in sorted((DM / 'android/shaders').glob('*.*')):",
         "for sh in sorted(p for p in (DM / 'android/shaders').iterdir() if p.suffix in ('.vert', '.frag', '.comp')):",
-        "FSR shader source filter",
+        "FSR shader source filter", "for sh in sorted(p for p in (DM / 'android/shaders').iterdir()",
     )
     print(f"FSR shader source filter: {state}")
     build, state = _replace_once(
         build,
         "subprocess.run([str(GLSLC), '--target-env=vulkan1.1', '-O', str(sh), '-o', str(spv)], check=True)",
         "subprocess.run([str(GLSLC), '--target-env=vulkan1.1', '-O', '-I', str(sh.parent), str(sh), '-o', str(spv)], check=True)  # NX2A_FSR1_INCLUDE",
-        "FSR GLSL include path",
+        "FSR GLSL include path", "NX2A_FSR1_INCLUDE",
     )
     print(f"FSR GLSL include path: {state}")
     build_path.write_text(build, encoding="utf-8", newline="\n")
@@ -50,7 +50,7 @@ def apply(repo, payload):
     present = present_path.read_text(encoding="utf-8")
     include_anchor = '#include "overlay_frag.spv.h"'
     include_replacement = include_anchor + '\n#include "sr_vert.spv.h"\n#include "sr_frag.spv.h"'
-    present, state = _replace_once(present, include_anchor, include_replacement, "FSR shader headers")
+    present, state = _replace_once(present, include_anchor, include_replacement, "FSR shader headers", '#include "sr_vert.spv.h"')
     print(f"FSR shader headers: {state}")
 
     pipeline = r"""
@@ -250,7 +250,7 @@ static int sr_ready(uint32_t slot, vkimg_t *im) {
 }
 """
     const_anchor = "static void present_window(vkimg_t *im, const int crop[4], double period, uint64_t ticket) {"
-    present, state = _replace_once(present, const_anchor, pipeline + "\n" + const_anchor, "FSR Vulkan pipeline insertion")
+    present, state = _replace_once(present, const_anchor, pipeline + "\n" + const_anchor, "FSR Vulkan pipeline insertion", "static struct {\n    VkDescriptorSetLayout dsl;")
     print(f"FSR Vulkan pipeline insertion: {state}")
 
     old_frame = r"""    vk_img_barrier_all(cb);   // after everything submitted before on this queue
@@ -377,14 +377,14 @@ static int sr_ready(uint32_t slot, vkimg_t *im) {
         }
     }
 """
-    present, state = _replace_once(present, old_frame, new_frame, "FSR presentation branch")
+    present, state = _replace_once(present, old_frame, new_frame, "FSR presentation branch", "FSR 1 EASU on:")
     print(f"FSR presentation branch: {state}")
 
     present, state = _replace_once(
         present,
         "VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT;",
         "VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;",
-        "FSR acquire wait stage",
+        "FSR acquire wait stage", "VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT",
     )
     print(f"FSR acquire wait stage: {state}")
     present_path.write_text(present, encoding="utf-8", newline="\n")
