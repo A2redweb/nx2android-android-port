@@ -777,7 +777,12 @@ def driver_catalog(force=False):
     assets.sort(key=lambda x: x['published_at'], reverse=True)
     recommended = next((x for x in assets
                         if x['source'] == 'TomerGamerTV/adreno-vulkan-drivers'
-                        and 'experimental' not in x['name'].lower()), None)
+                        and 'experimental' not in x['name'].lower()
+                        and 'rc' not in x['release'].lower()), None)
+    if recommended is None:
+        recommended = next((x for x in assets
+                            if 'experimental' not in x['name'].lower()
+                            and 'rc' not in x['release'].lower()), None)
     result = {'ok': bool(assets), 'source': 'Verified community Turnip catalogues',
               'release': assets[0]['release'] if assets else '',
               'support': 'Turnip builds are for compatible Adreno GPUs. Mali and PowerVR should use the Android vendor Vulkan driver.',
