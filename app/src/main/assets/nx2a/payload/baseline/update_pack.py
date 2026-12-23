@@ -19,19 +19,37 @@ from pathlib import Path
 
 def hardlink_or_copy(src: Path, dst: Path):
     dst.parent.mkdir(parents=True, exist_ok=True)
+    # Never let copy2 follow a pre-existing symlink in the destination tree.
+    if dst.is_symlink():
+        dst.unlink()
+    elif dst.is_dir():
+        shutil.rmtree(dst)
     try:
         os.link(src, dst)
     except OSError:
         shutil.copy2(src, dst)
 
 
-def copy_tree_linked(src: Path, dst: Path):
+def copy_tree_linked(src: Path, dst: Path, merge: bool = False):
+    """Hardlink a tree, optionally merging source files over an existing tree.
+
+    Merge mode preserves destination-only files while letting official update files
+    replace collisions. File/directory type conflicts are resolved in favour of the
+    source tree, and destination symlinks are removed before writes.
+    """
     dst.mkdir(parents=True, exist_ok=True)
     for root, dirs, files in os.walk(src):
         rel = Path(root).relative_to(src)
-        (dst / rel).mkdir(parents=True, exist_ok=True)
+        target_dir = dst / rel
+        if target_dir.is_symlink() or (target_dir.exists() and not target_dir.is_dir()):
+            remove(target_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
         for name in files:
-            hardlink_or_copy(Path(root) / name, dst / rel / name)
+            source_file = Path(root) / name
+            target_file = target_dir / name
+            if merge and (target_file.is_symlink() or target_file.is_dir()):
+                remove(target_file)
+            hardlink_or_copy(source_file, target_file)
 
 
 def remove(path: Path):
@@ -42,10 +60,70 @@ def remove(path: Path):
 
 
 def _has_pack_manifest(path: Path) -> bool:
-    """Return true only for a directory with a parseable nx2android manifest."""
+    """Recognize a complete update-ready pack, not merely a surviving manifest file.
+
+    Recovery may delete an old backup only when the primary pack has its manifest,
+    RomFS, rewritten main executable, and complete raw-section baseline. Reject
+    symlinks for required entries so redirected paths cannot validate a transaction.
+    """
     try:
-        manifest = json.loads((path / "nx2a-data.json").read_text(encoding="utf-8"))
-        return isinstance(manifest, dict) and bool(manifest.get("title_id"))
+        path = Path(path)
+        manifest_path = path / "nx2a-data.json"
+        main_module = path / "mods" / "main"
+        baseline = path / "baseline"
+        baseline_map = baseline / "extents.json"
+        metadata = baseline / "metadata.bin"
+        header = baseline / "nca_header.bin"
+        if not (
+            path.is_dir() and not path.is_symlink()
+            and manifest_path.is_file() and not manifest_path.is_symlink()
+            and (path / "RomFS").is_dir() and not (path / "RomFS").is_symlink()
+            and main_module.is_file() and not main_module.is_symlink()
+            and baseline.is_dir() and not baseline.is_symlink()
+            and baseline_map.is_file() and not baseline_map.is_symlink()
+            and metadata.is_file() and not metadata.is_symlink()
+            and header.is_file() and not header.is_symlink()
+            and header.stat().st_size == 0xC00
+        ):
+            return False
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        mapping = json.loads(baseline_map.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict) or not isinstance(mapping, dict):
+            return False
+        title_id = str(manifest.get("title_id") or "").strip().upper()
+        nca = mapping.get("nca")
+        return (
+            len(title_id) == 16
+            and all(char in "0123456789ABCDEF" for char in title_id)
+            and mapping.get("format") == 2
+            and isinstance(mapping.get("rawSize"), int)
+            and not isinstance(mapping.get("rawSize"), bool)
+            and mapping["rawSize"] > 0
+            and isinstance(nca, dict)
+            and str(nca.get("titleId") or "").strip().upper() == title_id
+        )
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _has_basic_pack_manifest(path: Path) -> bool:
+    """Recognize an existing port without claiming it has update-recovery data."""
+    try:
+        path = Path(path)
+        manifest_path = path / "nx2a-data.json"
+        if not (
+            path.is_dir() and not path.is_symlink()
+            and manifest_path.is_file() and not manifest_path.is_symlink()
+            and (path / "RomFS").is_dir() and not (path / "RomFS").is_symlink()
+            and (path / "mods" / "main").is_file()
+            and not (path / "mods" / "main").is_symlink()
+        ):
+            return False
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            return False
+        title_id = str(manifest.get("title_id") or "").strip().upper()
+        return len(title_id) == 16 and all(char in "0123456789ABCDEF" for char in title_id)
     except (OSError, ValueError, TypeError):
         return False
 
@@ -82,6 +160,12 @@ def recover_interrupted_update(pack: Path) -> str:
         if stage.exists():
             remove(stage)
         return "cleaned interrupted update leftovers" if had_leftovers else "data pack is ready"
+
+    # A legacy port can be a valid playable pack but lack the compact baseline
+    # needed for update-only reconstruction. Keep it intact so main() can report
+    # that limitation instead of mislabeling it as interrupted/corrupt data.
+    if _has_basic_pack_manifest(pack) and not backup.exists() and not stage.exists():
+        return "existing data pack has no complete update baseline"
 
     # Neither directory is a recognizable pack. Keep all data for manual recovery.
     if backup.exists() or stage.exists() or pack.exists():
@@ -120,14 +204,24 @@ def main(argv=None):
     update = args.update.expanduser().resolve()
     keys = args.keys.expanduser().resolve()
     recover_interrupted_update(pack)
-    if not pack.is_dir() or not _has_pack_manifest(pack):
+    if not pack.is_dir() or not _has_basic_pack_manifest(pack):
         raise ValueError(f"not an nx2android data pack: {pack}")
+    if not _has_pack_manifest(pack):
+        raise ValueError(
+            "this data pack has no compatible update baseline. A fresh full port may create one; "
+            "if its build log reports that baseline capture is unavailable for this game/layout, "
+            "update-only reconstruction is not supported yet. The original game dump is never used as a fallback."
+        )
     if not update.is_file() or update.suffix.lower() != ".nsp":
         raise ValueError(f"choose an update NSP file: {update}")
     if not keys.is_file():
         raise ValueError(f"prod.keys not found: {keys}")
     if args.jobs < 1 or args.jobs > 8:
         raise ValueError("parallel jobs must be between 1 and 8")
+
+    repo = Path(os.environ.get("NX2A_REPO", Path.home() / "nx2android")).expanduser().resolve()
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
 
     from porter import config, datapack, toolchain
     from porter.paths import NXNATIVE, PY
@@ -190,8 +284,10 @@ def main(argv=None):
         remove(stage)
         remove(backup)
         copy_tree_linked(pack, stage)
-        remove(stage / "RomFS")
-        copy_tree_linked(extracted / "RomFS", stage / "RomFS")
+        # Merge the updated game files over the existing RomFS instead of
+        # replacing the whole directory. This keeps user-added files that do
+        # not collide with files changed by the official update.
+        copy_tree_linked(extracted / "RomFS", stage / "RomFS", merge=True)
         remove(stage / "mods")
         copy_tree_linked(patched, stage / "mods")
         baseline = stage / "baseline"
@@ -232,6 +328,17 @@ def main(argv=None):
                           "display": manifest.get("display", ""), "baseline": baseline_info}, ensure_ascii=False), flush=True)
         return 0
     except Exception:
+        # The temporary workspace is removed in finally, so preserve a useful tail
+        # in the Android job log before cleanup. Never print the contents of prod.keys.
+        for log_path in sorted(logs.glob("*.log")):
+            try:
+                tail = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-80:]
+                if tail:
+                    print(f"[update diagnostics] {log_path.name}", flush=True)
+                    for line in tail:
+                        print(line.replace(str(keys), "<prod.keys>"), flush=True)
+            except OSError:
+                pass
         if not swapped and stage.exists(): remove(stage)
         raise
     finally:
