@@ -34,7 +34,7 @@ def apply(repo, payload):
         build,
         "for sh in sorted((DM / 'android/shaders').glob('*.*')):",
         "for sh in sorted(p for p in (DM / 'android/shaders').iterdir() if p.suffix in ('.vert', '.frag', '.comp')):",
-        "FSR shader source filter", "for sh in sorted(p for p in (DM / 'android/shaders').iterdir()",
+        "FSR shader source filter", "GL_SRC = sorted(p for",
     )
     print(f"FSR shader source filter: {state}")
     build, state = _replace_once(
