@@ -377,7 +377,7 @@ static int sr_ready(uint32_t slot, vkimg_t *im) {
         }
     }
 """
-    if "typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;" in present:
+    if "typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;" in present or "NX2A_FSR1_EASU" in present:
         sr_struct = """typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;"""
         sr_struct_new = """typedef struct { float vp[4], dst[4], uv[4], flip, sharp; uint32_t pad[2], con[16]; } sr_push;   // NX2A_FSR1_EASU
 static uint32_t sr_fsr1_bits(float value) { union { float f; uint32_t u; } bits; bits.f = value; return bits.u; }
