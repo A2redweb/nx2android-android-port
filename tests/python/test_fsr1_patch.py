@@ -22,7 +22,7 @@ class Fsr1PatchTests(unittest.TestCase):
         patcher = load_patcher()
         tree = ast.parse(PATCHER.read_text(encoding="utf-8"))
         old_frame_node = next(
-            node for node in tree.body
+            node for node in ast.walk(tree)
             if isinstance(node, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id == "old_frame" for target in node.targets)
         )
