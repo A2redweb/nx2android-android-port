@@ -377,15 +377,61 @@ static int sr_ready(uint32_t slot, vkimg_t *im) {
         }
     }
 """
-    present, state = _replace_once(present, old_frame, new_frame, "FSR presentation branch", "FSR 1 EASU on:")
-    print(f"FSR presentation branch: {state}")
+    if "typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;" in present:
+        sr_struct = """typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;"""
+        sr_struct_new = """typedef struct { float vp[4], dst[4], uv[4], flip, sharp; uint32_t pad[2], con[16]; } sr_push;   // NX2A_FSR1_EASU
+static uint32_t sr_fsr1_bits(float value) { union { float f; uint32_t u; } bits; bits.f = value; return bits.u; }
+static void sr_fsr1_constants(sr_push *p, float viewport_w, float viewport_h, float image_w, float image_h,
+                              float output_w, float output_h, float offset_x, float offset_y) {
+    float sx = viewport_w / output_w, sy = viewport_h / output_h;
+    p->con[0] = sr_fsr1_bits(sx); p->con[1] = sr_fsr1_bits(sy);
+    p->con[2] = sr_fsr1_bits(0.5f * sx - 0.5f + offset_x);
+    p->con[3] = sr_fsr1_bits(0.5f * sy - 0.5f + offset_y);
+    p->con[4] = sr_fsr1_bits(1.0f / image_w); p->con[5] = sr_fsr1_bits(1.0f / image_h);
+    p->con[6] = sr_fsr1_bits(1.0f / image_w); p->con[7] = sr_fsr1_bits(-1.0f / image_h);
+    p->con[8] = sr_fsr1_bits(-1.0f / image_w); p->con[9] = sr_fsr1_bits(2.0f / image_h);
+    p->con[10] = sr_fsr1_bits(1.0f / image_w); p->con[11] = sr_fsr1_bits(2.0f / image_h);
+    p->con[12] = 0; p->con[13] = sr_fsr1_bits(4.0f / image_h); p->con[14] = p->con[15] = 0;
+}"""
+        present, state = _replace_once(present, sr_struct, sr_struct_new, "FSR push constants", "NX2A_FSR1_EASU")
+        print(f"FSR push constants: {state}")
+        old_pc = """sr_push pc = {{1.0f / im->w, 1.0f / im->h, (float)im->w, (float)im->h},
+                      {(float)dx * 2 / g_sext.width - 1, (float)dy * 2 / g_sext.height - 1, (float)(dx + dw) * 2 / g_sext.width - 1, (float)(dy + dh) * 2 / g_sext.height - 1},
+                      {(float)cx / im->w, (float)cy / im->h, (float)(cx + cw) / im->w, (float)(cy + ch) / im->h},
+                      vk_window_bottom_up() ? 1.0f : 0.0f, (float)sh / 100.0f};"""
+        new_pc = """sr_push pc = {{(float)dx, (float)dy, (float)dw, (float)dh},
+                      {(float)dx * 2 / g_sext.width - 1, (float)dy * 2 / g_sext.height - 1, (float)(dx + dw) * 2 / g_sext.width - 1, (float)(dy + dh) * 2 / g_sext.height - 1},
+                      {(float)cx / im->w, (float)cy / im->h, (float)(cx + cw) / im->w, (float)(cy + ch) / im->h},
+                      vk_window_bottom_up() ? 1.0f : 0.0f, (float)sh / 100.0f, {0, 0}, {0}};
+        sr_fsr1_constants(&pc, (float)cw, (float)ch, (float)im->w, (float)im->h,
+                          (float)dw, (float)dh, (float)cx, (float)cy);"""
+        present, state = _replace_once(present, old_pc, new_pc, "FSR EASU constants", "sr_fsr1_constants(&pc")
+        print(f"FSR EASU constants: {state}")
+        present = present.replace("SGSR 1.0", "FSR 1 EASU")
+        print("FSR renderer integration: adapted to the existing upstream super-resolution pipeline")
+    else:
+        present, state = _replace_once(present, old_frame, new_frame, "FSR presentation branch", "FSR 1 EASU on:")
+        print(f"FSR presentation branch: {state}")
+        present, state = _replace_once(
+            present,
+            "VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT;",
+            "VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;",
+            "FSR acquire wait stage", "VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT",
+        )
+        print(f"FSR acquire wait stage: {state}")
 
-    present, state = _replace_once(
-        present,
-        "VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT;",
-        "VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;",
-        "FSR acquire wait stage", "VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT",
-    )
-    print(f"FSR acquire wait stage: {state}")
+    front_path = repo / "nxnative/dm/android/front_android.c"
+    if front_path.is_file():
+        front = front_path.read_text(encoding="utf-8")
+        front, state = _replace_once(
+            front,
+            "static _Atomic int g_set_sr;",
+            "static _Atomic int g_set_sr = 1;   // NX2A_FSR1_DEFAULT: enabled until the player turns it off",
+            "FSR default preference",
+            "NX2A_FSR1_DEFAULT",
+        )
+        print(f"FSR default preference: {state}")
+        front_path.write_text(front, encoding="utf-8", newline="\n")
+
     present_path.write_text(present, encoding="utf-8", newline="\n")
     print("FSR 1 EASU integration: ready (native blit fallback retained)")
