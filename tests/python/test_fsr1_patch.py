@@ -24,7 +24,8 @@ class Fsr1PatchTests(unittest.TestCase):
             shaders = android / "shaders"
             shaders.mkdir(parents=True)
             (android / "build.py").write_text(
-                "for sh in sorted(p for p in (DM / 'android/shaders').iterdir() if p.suffix in ('.vert', '.frag', '.comp')):\n"
+                "GL_SRC = sorted(p for p in (DM / 'android/shaders').iterdir() if p.suffix in ('.vert', '.frag', '.comp'))\n"
+                "for sh in GL_SRC:\n"
                 "    subprocess.run([str(GLSLC), '--target-env=vulkan1.1', '-O', str(sh), '-o', str(spv)], check=True)\n"
             )
             (android / "gfx_vk_present.c").write_text(
