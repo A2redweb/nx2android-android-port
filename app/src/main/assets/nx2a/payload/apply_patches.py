@@ -921,4 +921,12 @@ except Exception as _baseline_error:
     failed += 1
 
 
+
+try:
+    from fsr1_patch import apply as _apply_fsr1
+    _apply_fsr1(repo, Path(__file__).resolve().parent)
+except Exception as _fsr1_error:
+    print(f'FSR 1 EASU integration: FAILED ({_fsr1_error})')
+    failed += 1
+
 sys.exit(1 if failed else 0)
