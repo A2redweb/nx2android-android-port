@@ -58,6 +58,15 @@ jobs:
           PY
           bash -n app/src/main/assets/nx2a/payload/inner_setup.sh
           echo "Payload shell syntax passed"
+      - name: Compile FSR 1 EASU shaders
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y glslc
+          shader_dir="app/src/main/assets/nx2a/payload/vendor/fsr1"
+          glslc --target-env=vulkan1.1 -O -I "$shader_dir" "$shader_dir/sr.vert" -o "$RUNNER_TEMP/sr.vert.spv"
+          glslc --target-env=vulkan1.1 -O -I "$shader_dir" "$shader_dir/sr.frag" -o "$RUNNER_TEMP/sr.frag.spv"
+          test -s "$RUNNER_TEMP/sr.vert.spv"
+          test -s "$RUNNER_TEMP/sr.frag.spv"
       - name: Verify payload patches against the pinned upstream porter
         run: |
           SHA=$(python3 -c "import json; print(json.load(open('app/src/main/assets/nx2a/payload/payload.json'))['porter_sha'])")
