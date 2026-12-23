@@ -56,6 +56,8 @@ LOCK = threading.Lock()
 CANCEL = threading.Event()
 DRIVER_CATALOG_CACHE = {'at': 0.0, 'release': None, 'raw': None, 'error': ''}
 DRIVER_INSPECTIONS = {}
+DRIVER_INSTALL_LOCK = threading.Lock()
+DRIVER_AUTO_STATE = {'started': False, 'done': False, 'message': ''}
 DRIVER_CATALOG_API = 'https://api.github.com/repos/TomerGamerTV/adreno-vulkan-drivers/releases/latest'
 
 
@@ -787,7 +789,7 @@ def driver_catalog(force=False):
 
 def download_catalog_driver(asset_id):
     device = device_graphics_info()
-    if device.get('family') not in ('unknown', 'Adreno 6xx', 'Adreno 7xx'):
+    if device.get('family') not in ('Adreno 6xx', 'Adreno 7xx'):
         raise ValueError(f'No verified Turnip build is available for {device.get("gpu", "this GPU")}. Keep the Android vendor Vulkan driver.')
     catalog = driver_catalog()
     raw_assets = DRIVER_CATALOG_CACHE.get('raw') or {}
@@ -827,6 +829,7 @@ def download_catalog_driver(asset_id):
             raise ValueError('Driver archive verification failed. The file was not installed.')
         temp.replace(final)
         staged = stage_driver(str(final))
+        sys.path.insert(0, str(REPO))
         from porter import config as porter_config
         porter_config.set_value('turnip', staged)
         return {'ok': True, 'path': staged, 'name': name, 'source': source,
@@ -839,22 +842,50 @@ def download_catalog_driver(asset_id):
 
 
 def auto_install_driver():
-    """Install the catalogue's verified recommended Turnip build for supported Adreno devices."""
+    """Install one checksum-verified Turnip build for supported Adreno 6xx/7xx GPUs."""
+    with DRIVER_INSTALL_LOCK:
+        device = device_graphics_info()
+        if not device.get('turnip_supported'):
+            return {'ok': False, 'skipped': True,
+                    'message': 'This GPU is outside the verified Turnip range. Android vendor Vulkan remains selected.'}
+        configured = str(cfg().get('turnip') or '').strip()
+        if configured and Path(configured).is_file():
+            return {'ok': True, 'already_installed': True, 'path': configured,
+                    'message': 'A verified app-local Turnip driver is already installed and ready for Auto.'}
+        catalog = driver_catalog()
+        asset_id = catalog.get('recommended_asset_id')
+        if not asset_id:
+            return {'ok': False, 'message': 'No verified recommended Turnip build is available right now. Android vendor Vulkan remains the fallback.'}
+        result = download_catalog_driver(asset_id)
+        result['message'] = 'Recommended Turnip driver installed and SHA-256 verified. Auto will select it for supported Adreno games.'
+        return result
+
+
+def auto_driver_bootstrap():
+    """Install Turnip in the background once the porter config module is ready."""
     device = device_graphics_info()
-    if device.get('family') not in ('Adreno 6xx', 'Adreno 7xx'):
-        return {'ok': False, 'skipped': True,
-                'message': 'No generic external driver is safe to install for this GPU. Android vendor Vulkan remains the recommended driver.'}
-    configured = str(cfg().get('turnip') or '').strip()
-    if configured and Path(configured).is_file():
-        return {'ok': True, 'already_installed': True, 'path': configured,
-                'message': 'A Turnip driver is already installed. Auto will use it only for compatible game profiles.'}
-    catalog = driver_catalog()
-    asset_id = catalog.get('recommended_asset_id')
-    if not asset_id:
-        return {'ok': False, 'message': 'No verified recommended Turnip build is available right now.'}
-    result = download_catalog_driver(asset_id)
-    result['message'] = 'Recommended Turnip driver installed and verified. Auto will select it only when the game profile or a known compatibility rule calls for it.'
-    return result
+    if not device.get('turnip_supported'):
+        DRIVER_AUTO_STATE.update(done=True, message='This GPU uses Android vendor Vulkan in Auto mode.')
+        print('[graphics] ' + DRIVER_AUTO_STATE['message'], flush=True)
+        return
+    DRIVER_AUTO_STATE.update(started=True, done=False, message='Preparing automatic Turnip setup…')
+    for _ in range(180):
+        if (REPO / 'porter' / 'config.py').is_file() and not job_active():
+            break
+        time.sleep(2)
+    else:
+        DRIVER_AUTO_STATE.update(done=True, message='Automatic Turnip setup deferred. Open Graphics to retry.')
+        print('[graphics] ' + DRIVER_AUTO_STATE['message'], flush=True)
+        return
+    try:
+        result = auto_install_driver()
+        message = str(result.get('message') or result.get('error') or 'Automatic graphics setup finished.')
+        DRIVER_AUTO_STATE.update(done=True, message=message)
+        print('[graphics] ' + message, flush=True)
+    except Exception as error:
+        message = 'Automatic Turnip setup failed safely: ' + str(error)
+        DRIVER_AUTO_STATE.update(done=True, message=message)
+        print('[graphics] ' + message, flush=True)
 
 def profile_vulkan_driver(info):
     profile_id = str(info.get('profile') or '')
@@ -872,21 +903,32 @@ def profile_vulkan_driver(info):
 
 
 def auto_driver_for_game(info):
+    """Choose Turnip automatically only when the detected GPU is in the verified support range."""
     if not isinstance(info, dict):
-        return {'driver': '', 'reason': 'No game profile data; use Android system Vulkan.'}
+        info = {}
     device = device_graphics_info()
     profile_driver = profile_vulkan_driver(info)
     configured = str(cfg().get('turnip') or '').strip()
     installed = Path(configured).is_file() if configured else False
+
+    if profile_driver == 'system':
+        return {'driver': 'system', 'reason': 'The game profile explicitly requests Android system Vulkan.'}
     if profile_driver == 'turnip':
-        return {'driver': '', 'reason': 'The game profile requests Turnip. The porter will use the saved Turnip default if installed.'}
+        if installed:
+            return {'driver': configured, 'reason': 'The game profile requests Turnip. The verified app-local driver is selected.'}
+        return {'driver': '', 'reason': 'The game profile requests Turnip, but no verified Turnip driver is installed. Android system Vulkan is used until setup completes.'}
+
     title_id = str(info.get('title_id') or '').upper()
     if title_id == '010051F0207B2000' and device.get('family') == 'Adreno 7xx':
         if installed:
-            return {'driver': configured, 'reason': 'Known Adreno compute-pipeline crash in the supplied log. Use the installed Turnip driver for this game.'}
-        return {'driver': '', 'reason': 'Known Adreno compute-pipeline crash in the supplied log. Install a compatible Turnip driver to apply the alternate-driver workaround; otherwise Android system Vulkan is used.'}
-    return {'driver': '', 'reason': 'No verified game-specific override exists. Keep the game profile default and Android system Vulkan.'}
+            return {'driver': configured, 'reason': 'Known Adreno compute-pipeline compatibility issue. Turnip is selected for this game.'}
+        return {'driver': '', 'reason': 'Known Adreno compute-pipeline compatibility issue. Turnip is not installed yet; Android system Vulkan is the safe fallback.'}
 
+    if device.get('turnip_supported'):
+        if installed:
+            return {'driver': configured, 'reason': f"{device.get('family')} detected. Auto selected the verified Turnip driver."}
+        return {'driver': '', 'reason': f"{device.get('family')} detected. Automatic Turnip setup is pending; Android system Vulkan is used until it is verified."}
+    return {'driver': '', 'reason': 'This GPU is outside the verified Turnip range. Auto keeps Android system Vulkan.'}
 
 def driver_inventory():
     """List Android's system Vulkan option and verified arm64 libraries already present in app-managed storage."""
@@ -1184,6 +1226,7 @@ if __name__ == '__main__':
     # Keep the UI responsive while build prerequisites are checked and warmed in background.
     threading.Thread(target=bootstrap_build_environment, name='nx2a-build-bootstrap', daemon=True).start()
     threading.Thread(target=auto_porter, daemon=True).start()
+    threading.Thread(target=auto_driver_bootstrap, name='nx2a-auto-turnip', daemon=True).start()
     threading.Thread(target=adb_auto.loop, args=(ENV, lambda: not JOB['done']), daemon=True).start()
     print(f'nx2android API {VERSION} on 127.0.0.1:{PORT} (porter: {REPO}; initial sync in background)', flush=True)
     ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
