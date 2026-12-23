@@ -973,9 +973,14 @@ final class NativeUi {
         addTop(intro, driverDeviceInfo, 12);
         pageHost.addView(intro);
 
+        LinearLayout upscaling = card();
+        upscaling.addView(text("FSR 1 upscaling", 20, TEXT, true));
+        addTop(upscaling, text("AMD FidelityFX Super Resolution 1 EASU is enabled automatically when Vulkan presentation enlarges the finished game image. It improves spatial reconstruction without changing internal render resolution. Native blitting remains the fallback if the device cannot create the FSR pipeline.", 13, MUTED, false), 6);
+        pageHost.addView(upscaling);
+
         LinearLayout automatic = card();
         automatic.addView(text("Automatic driver", 20, TEXT, true));
-        addTop(automatic, text("Recommended. nx2android chooses the safest compatible driver for each game. It can install a verified Turnip build when your Adreno GPU supports it, then only activates it for profiles that need it.", 13, MUTED, false), 6);
+        addTop(automatic, text("Recommended. nx2android detects the actual GPU and installs a checksum-verified Turnip driver on supported Adreno 6xx/7xx devices. Auto selects it for games unless a game profile explicitly requests the system driver. Other GPUs keep Android vendor Vulkan.", 13, MUTED, false), 6);
         driverModeSpinner = new AppleMenuSpinner(activity);
         driverModeSpinner.setMenuTitle("Driver preference");
         driverModeSpinner.setAdapter(appleMenuAdapter(java.util.Arrays.asList(
