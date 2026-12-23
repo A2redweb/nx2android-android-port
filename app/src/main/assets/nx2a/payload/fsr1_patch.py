@@ -252,8 +252,15 @@ static int sr_ready(uint32_t slot, vkimg_t *im) {
     return 1;
 }
 """
-    const_anchor = "static void present_window(vkimg_t *im, const int crop[4], double period, uint64_t ticket) {"
-    present, state = _replace_once(present, const_anchor, pipeline + "\n" + const_anchor, "FSR Vulkan pipeline insertion", "static struct {\n    VkDescriptorSetLayout dsl;")
+    new_renderer = (
+        "typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;" in present
+        or "NX2A_FSR1_CURRENT" in present
+    )
+    if new_renderer or "NX2A_FSR1_EASU" in present:
+        state = "already"
+    else:
+        const_anchor = "static void present_window(vkimg_t *im, const int crop[4], double period, uint64_t ticket) {"
+        present, state = _replace_once(present, const_anchor, pipeline + "\n" + const_anchor, "FSR Vulkan pipeline insertion")
     print(f"FSR Vulkan pipeline insertion: {state}")
 
     old_frame = r"""    vk_img_barrier_all(cb);   // after everything submitted before on this queue
@@ -380,9 +387,9 @@ static int sr_ready(uint32_t slot, vkimg_t *im) {
         }
     }
 """
-    if "typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;" in present or "NX2A_FSR1_EASU" in present:
+    if new_renderer:
         sr_struct = """typedef struct { float vp[4], dst[4], uv[4], flip, sharp; } sr_push;"""
-        sr_struct_new = """typedef struct { float vp[4], dst[4], uv[4], flip, sharp; uint32_t pad[2], con[16]; } sr_push;   // NX2A_FSR1_EASU
+        sr_struct_new = """typedef struct { float vp[4], dst[4], uv[4], flip, sharp; uint32_t pad[2], con[16]; } sr_push;   // NX2A_FSR1_EASU NX2A_FSR1_CURRENT
 static uint32_t sr_fsr1_bits(float value) { union { float f; uint32_t u; } bits; bits.f = value; return bits.u; }
 static void sr_fsr1_constants(sr_push *p, float viewport_w, float viewport_h, float image_w, float image_h,
                               float output_w, float output_h, float offset_x, float offset_y) {
