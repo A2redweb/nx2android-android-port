@@ -30,12 +30,15 @@ def apply(repo, payload):
 
     build_path = repo / "nxnative/dm/android/build.py"
     build = build_path.read_text(encoding="utf-8")
-    build, state = _replace_once(
-        build,
-        "for sh in sorted((DM / 'android/shaders').glob('*.*')):",
-        "for sh in sorted(p for p in (DM / 'android/shaders').iterdir() if p.suffix in ('.vert', '.frag', '.comp')):",
-        "FSR shader source filter", "GL_SRC = sorted(p for",
-    )
+    if "GL_SRC = sorted(p for" in build or "for sh in sorted(p for" in build:
+        state = "already"
+    else:
+        build, state = _replace_once(
+            build,
+            "for sh in sorted((DM / 'android/shaders').glob('*.*')):",
+            "for sh in sorted(p for p in (DM / 'android/shaders').iterdir() if p.suffix in ('.vert', '.frag', '.comp')):",
+            "FSR shader source filter",
+        )
     print(f"FSR shader source filter: {state}")
     build, state = _replace_once(
         build,
