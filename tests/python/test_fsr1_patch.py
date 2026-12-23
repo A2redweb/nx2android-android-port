@@ -1,3 +1,4 @@
+import ast
 import importlib.util
 import tempfile
 import unittest
@@ -16,6 +17,45 @@ def load_patcher():
 
 
 class Fsr1PatchTests(unittest.TestCase):
+
+    def test_legacy_renderer_gets_easu_pipeline_and_native_fallback(self):
+        patcher = load_patcher()
+        tree = ast.parse(PATCHER.read_text(encoding="utf-8"))
+        old_frame_node = next(
+            node for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "old_frame" for target in node.targets)
+        )
+        old_frame = ast.literal_eval(old_frame_node.value)
+        with tempfile.TemporaryDirectory(prefix="nx2a-fsr1-legacy-") as temp:
+            repo = Path(temp)
+            android = repo / "nxnative/dm/android"
+            shaders = android / "shaders"
+            shaders.mkdir(parents=True)
+            (android / "build.py").write_text(
+                "for sh in sorted((DM / 'android/shaders').glob('*.*')):\n"
+                "    subprocess.run([str(GLSLC), '--target-env=vulkan1.1', '-O', str(sh), '-o', str(spv)], check=True)\n"
+            )
+            (android / "gfx_vk_present.c").write_text(
+                '#include "overlay_frag.spv.h"\n'
+                "static void present_window(vkimg_t *im, const int crop[4], double period, uint64_t ticket) {\n"
+                + old_frame
+                + "\nVkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT;\n}\n"
+            )
+            (android / "front_android.c").write_text("/* legacy renderer has no SR menu yet */\n")
+
+            patcher.apply(repo, PAYLOAD)
+            patched = (android / "gfx_vk_present.c").read_text()
+            self.assertIn("static int sr_ready", patched)
+            self.assertIn("sr_fsr1_constants(&pc", patched)
+            self.assertIn("vkCmdDraw(cb, 6, 1, 0, 0)", patched)
+            self.assertIn("vkCmdBlitImage", patched)
+            self.assertIn("VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT", patched)
+            self.assertIn("FSR 1 EASU on:", patched)
+
+            patcher.apply(repo, PAYLOAD)
+            self.assertEqual(patched, (android / "gfx_vk_present.c").read_text())
+
     def test_current_renderer_gets_easu_constants_and_default_enable(self):
         patcher = load_patcher()
         with tempfile.TemporaryDirectory(prefix="nx2a-fsr1-") as temp:
