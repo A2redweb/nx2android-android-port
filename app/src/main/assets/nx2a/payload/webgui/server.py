@@ -852,6 +852,13 @@ def auto_install_driver():
         if configured and Path(configured).is_file():
             return {'ok': True, 'already_installed': True, 'path': configured,
                     'message': 'A verified app-local Turnip driver is already installed and ready for Auto.'}
+        existing = str(driver_inventory().get('turnip_path') or '').strip()
+        if existing and Path(existing).is_file():
+            sys.path.insert(0, str(REPO))
+            from porter import config as porter_config
+            porter_config.set_value('turnip', existing)
+            return {'ok': True, 'already_installed': True, 'path': existing,
+                    'message': 'An existing app-local Turnip library was verified and selected for Auto.'}
         catalog = driver_catalog()
         asset_id = catalog.get('recommended_asset_id')
         if not asset_id:
@@ -1086,7 +1093,9 @@ class H(BaseHTTPRequestHandler):
             except Exception as e: return self.j({'ok': False, 'error': str(e)})
         if u.path == '/api/drivers/download':
             if job_active(): return self.j({'ok': False, 'error': 'Wait for the current build task to finish before installing a driver.'}, 409)
-            try: return self.j(download_catalog_driver(o.get('asset_id')))
+            try:
+                with DRIVER_INSTALL_LOCK:
+                    return self.j(download_catalog_driver(o.get('asset_id')))
             except Exception as e: return self.j({'ok': False, 'error': str(e)}, 400)
         if u.path == '/api/drivers':
             if job_active(): return self.j({'ok': False, 'error': 'Wait for the current port or build task to finish before changing the Turnip default.'}, 409)
