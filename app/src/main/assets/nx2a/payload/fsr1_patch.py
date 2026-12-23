@@ -8,9 +8,9 @@ from pathlib import Path
 
 
 def _replace_once(source, old, new, label, marker=None):
-    count = source.count(old)
-    if count == 0 and marker and marker in source:
+    if marker and marker in source:
         return source, "already"
+    count = source.count(old)
     if count != 1:
         raise RuntimeError(f"{label}: expected one source anchor, found {count}")
     return source.replace(old, new, 1), "ok"
