@@ -2,10 +2,18 @@ name: build-apk
 permissions:
   contents: write
 concurrency:
-  group: build
+  group: build-${{ github.ref }}
   cancel-in-progress: false
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
+    paths-ignore:
+      - "index.html"
+      - "assets/**"
+      - ".nojekyll"
+      - ".github/workflows/deploy-pages.yml"
+  pull_request:
+    branches: [main]
   workflow_dispatch: {}
   schedule:
     - cron: '17 */6 * * *'
@@ -41,32 +49,104 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Does the APK need rebuilding?
+      - name: Run payload regression tests
+        run: python3 -m unittest discover -s tests/python -v
+      - name: Validate bundled payload scripts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("app/src/main/assets/nx2a/payload")
+          for path in root.rglob("*.py"):
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+          print("Python payload syntax passed")
+          PY
+          bash -n app/src/main/assets/nx2a/payload/inner_setup.sh
+          echo "Payload shell syntax passed"
+      - name: Compile FSR 1 EASU shaders
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y glslc
+          shader_dir="app/src/main/assets/nx2a/payload/vendor/fsr1"
+          glslc --target-env=vulkan1.1 -O -I "$shader_dir" "$shader_dir/sr.vert" -o "$RUNNER_TEMP/sr.vert.spv"
+          glslc --target-env=vulkan1.1 -O -I "$shader_dir" "$shader_dir/sr.frag" -o "$RUNNER_TEMP/sr.frag.spv"
+          test -s "$RUNNER_TEMP/sr.vert.spv"
+          test -s "$RUNNER_TEMP/sr.frag.spv"
+      - name: Verify payload patches against the pinned upstream porter
+        run: |
+          SHA=$(python3 -c "import json; print(json.load(open('app/src/main/assets/nx2a/payload/payload.json'))['porter_sha'])")
+          mkdir -p /tmp/nx2a-upstream
+          curl -fsSL "https://codeload.github.com/shirai91/nx2android/tar.gz/$SHA" | tar -xz --strip-components=1 -C /tmp/nx2a-upstream
+          python3 app/src/main/assets/nx2a/payload/apply_patches.py /tmp/nx2a-upstream
+      - name: Verify payload patches against current upstream main
+        run: |
+          mkdir -p /tmp/nx2a-upstream-main
+          curl --retry 3 --retry-all-errors --retry-delay 2 -fsSL "https://codeload.github.com/shirai91/nx2android/tar.gz/refs/heads/main" | tar -xz --strip-components=1 -C /tmp/nx2a-upstream-main
+          echo "Validating porter upstream main"
+          python3 app/src/main/assets/nx2a/payload/apply_patches.py /tmp/nx2a-upstream-main
+      - name: Run tar extractor tests (JVM)
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/tartest"
+          rm -rf "$out"; mkdir -p "$out/classes"
+          python3 tests/java/make_fixtures.py "$out/fixtures"
+          javac -encoding UTF-8 -d "$out/classes" \
+            tests/java/stubs/android/system/Os.java \
+            tests/java/stubs/unknown/none/nx2android/ProotService.java \
+            app/src/main/java/unknown/none/nx2android/Tar.java \
+            tests/java/nx2android/TarTest.java
+          java -cp "$out/classes" unknown.none.nx2android.TarTest "$out/fixtures"
+
+      - name: Run library tests (JVM)
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/librarytest"
+          rm -rf "$out"; mkdir -p "$out"
+          javac -encoding UTF-8 -d "$out" \
+            $(find app/src/main/java/unknown/none/nx2android/library -name '*.java' -not -path '*/android/*' -not -path '*/ui/*' -not -name 'SecureSteamGridDBKey.java' -not -name 'SteamGridDbArtworkProvider.java') \
+            tests/java/library/*.java
+          java -cp "$out" unknown.none.nx2android.library.LibraryStoreTest
+          java -cp "$out" unknown.none.nx2android.library.LibraryManagerTest
+          java -cp "$out" unknown.none.nx2android.library.PortIngestTest
+          java -cp "$out" unknown.none.nx2android.library.LibrarySearchTest
+
+      - name: Build APK on every main push and pull request
         id: chg
         run: |
-          # payload files update the app by themselves (no new APK): rebuild only when something else changed, or when started by hand
-          build=true
-          if [ "${{ github.event_name }}" = "push" ] && git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
-            other=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -Ev '^(app/src/main/assets/nx2a/payload/|docs/|README\.md$|tools/make_prebuilt\.sh$|\.github/workflows/)' || true)
-            [ -z "$other" ] && build=false
-            echo "changed outside the payload: ${other:-nothing}"
-          fi
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "build=true" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         if: steps.chg.outputs.build == 'true'
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         if: steps.chg.outputs.build == 'true'
-        with: { gradle-version: '8.10.2' }
+        with: { gradle-version: '9.3.1' }
       - name: Bundle proot and the Ubuntu rootfs
         if: steps.chg.outputs.build == 'true'
         run: |
           bash tools/fetch_proot.sh
           bash tools/fetch_rootfs.sh
-      - name: The payload manifest must match the payload files
+      - name: Regenerate and sync the payload manifest
         run: |
           python3 tools/make_manifest.py
-          git diff --exit-code app/src/main/assets/nx2a/payload/payload.json || { echo "payload.json is out of date: run  python3 tools/make_manifest.py --bump  and commit"; exit 1; }
+          if ! git diff --quiet -- app/src/main/assets/nx2a/payload/payload.json; then
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "payload.json is stale. Run python3 tools/make_manifest.py and commit the result."
+              exit 1
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/src/main/assets/nx2a/payload/payload.json
+            git commit -m "Refresh payload manifest"
+            # A newer push may have reached main while this APK was building.
+            # The regenerated manifest is still used for this APK, but never
+            # let an older workflow overwrite or fail against the newer branch.
+            git fetch origin "$GITHUB_REF_NAME"
+            if [ "$(git rev-parse "origin/$GITHUB_REF_NAME")" != "$GITHUB_SHA" ]; then
+              echo "Branch advanced during this build; leaving the manifest commit to the newer run."
+              exit 0
+            fi
+            git push origin "HEAD:$GITHUB_REF_NAME" || echo "Branch advanced during manifest sync; the newer run will refresh it."
+          fi
       - name: Signing key
         if: steps.chg.outputs.build == 'true'
         env:
@@ -81,11 +161,21 @@ jobs:
           else
             bash tools/signing_key.sh
           fi
-      - name: Build the signed release APK
+      - name: Set up Android SDK command-line tools
+        if: steps.chg.outputs.build == 'true'
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: 'false'
+          packages: ''
+      - name: Accept SDK licenses and install Android API 37
         if: steps.chg.outputs.build == 'true'
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          gradle --no-daemon assembleRelease
+          yes | sdkmanager --licenses >/dev/null
+          yes | sdkmanager "platforms;android-37.0"
+      - name: Build the signed release APK
+        if: steps.chg.outputs.build == 'true'
+        run: gradle --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         if: steps.chg.outputs.build == 'true'
         with: { name: nx2android-apk, path: 'app/build/outputs/apk/release/*.apk' }

@@ -2,13 +2,14 @@ plugins { id 'com.android.application' }
 
 android {
     namespace 'unknown.none.nx2android'
-    compileSdk 35
+    compileSdk 37
+    compileSdkMinor 0
     defaultConfig {
         applicationId 'unknown.none.nx2android'
         minSdk 27
         targetSdk 28            // must stay below 29: Android 10+ blocks running programs from app storage for newer targets (proot needs it)
-        versionCode 1
-        versionName '0.1.1'
+        versionCode 3
+        versionName '0.1.3'
         ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
@@ -26,4 +27,11 @@ android {
     lint { abortOnError false; checkReleaseBuilds false }
 }
 
-dependencies { implementation 'androidx.core:core:1.13.1' }
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    // Java 11-compatible release; keeps this Java 17 app toolchain unchanged.
+    implementation 'com.qmdeve.liquidglass:core:1.0.5'
+    // Pin 12.2.0 because it retains the public one-shot process API used for data transfer.
+    implementation 'dev.rikka.shizuku:api:12.2.0'
+    implementation 'dev.rikka.shizuku:provider:12.2.0'
+}

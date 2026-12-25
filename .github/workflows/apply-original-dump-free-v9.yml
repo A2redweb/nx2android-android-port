@@ -1,0 +1,76 @@
+name: Apply original-dump-free v9 update integration
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/apply-original-dump-free-v9.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: original-dump-free-v9
+  cancel-in-progress: false
+
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Extract the committed v9 bundle
+        run: |
+          set -euo pipefail
+          test -s nx2android-original-dump-free-v9.zip
+          mkdir -p "$RUNNER_TEMP/nx2a-v9"
+          unzip -q nx2android-original-dump-free-v9.zip -d "$RUNNER_TEMP/nx2a-v9"
+          BUNDLE="$RUNNER_TEMP/nx2a-v9/nx2android-baseline-next/nx2android-baseline-work"
+          test -f "$BUNDLE/mobile-integration/apply_mobile_update.py"
+          echo "BUNDLE=$BUNDLE" >> "$GITHUB_ENV"
+
+      - name: Apply the Android app and runtime integration
+        run: python3 "$BUNDLE/mobile-integration/apply_mobile_update.py" "$GITHUB_WORKSPACE"
+
+      - name: Run v9 integration and baseline tests
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s "$BUNDLE/mobile-integration" -p 'test_*.py' -v
+          python3 -m unittest discover -s "$BUNDLE" -p 'test_*.py' -v
+
+      - name: Validate modified Python payload
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("app/src/main/assets/nx2a/payload")
+          for path in root.rglob("*.py"):
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+          print("Python payload syntax passed")
+          PY
+
+      - name: Commit the integrated implementation to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/java/unknown/none/nx2android/library/LibraryManager.java \
+            app/src/main/java/unknown/none/nx2android/library/ui/LibraryPanel.java \
+            app/src/main/java/unknown/none/nx2android/NativeUi.java \
+            app/src/main/assets/nx2a/payload
+          if git diff --cached --quiet; then
+            echo "The v9 integration produced no source changes."
+            exit 1
+          fi
+          git commit -m "Integrate original-dump-free game updates"
+          git push origin HEAD:main

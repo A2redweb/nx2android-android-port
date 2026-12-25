@@ -4,6 +4,7 @@ import android.system.Os;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,6 +21,7 @@ final class Tar {
         byte[] h = new byte[512];
         String longName = null, longLink = null, paxPath = null, paxLink = null;
         int entries = 0;
+        byte[] fileBuf = new byte[1 << 18];
         while (readFully(in, h, 512) == 512) {
             if (allZero(h)) break;
             String name = cstr(h, 0, 100);
@@ -52,7 +54,7 @@ final class Tar {
                 if (data) skipData(in, size);
                 continue;
             }
-            File f = new File(root, clean);
+            File f = resolveInRoot(root, clean);
             switch (type) {
                 case '5':
                     f.mkdirs();
@@ -63,13 +65,12 @@ final class Tar {
                     File parent = f.getParentFile();
                     if (parent != null) parent.mkdirs();
                     f.delete();
-                    try (OutputStream out = new FileOutputStream(f)) {
-                        byte[] buf = new byte[1 << 16];
+                    try (OutputStream out = new BufferedOutputStream(new FileOutputStream(f), 1 << 18)) {
                         long left = size;
                         while (left > 0) {
-                            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
+                            int n = in.read(fileBuf, 0, (int) Math.min(fileBuf.length, left));
                             if (n < 0) throw new IOException("tar ended inside " + clean);
-                            out.write(buf, 0, n);
+                            out.write(fileBuf, 0, n);
                             left -= n;
                         }
                     }
@@ -102,6 +103,31 @@ final class Tar {
             if (++entries % 4000 == 0) ProotService.log("  unpacked " + entries + " entries");
         }
         ProotService.log("  unpacked " + entries + " entries, done");
+    }
+
+    static File resolveInRoot(File root, String clean) throws IOException {
+        java.util.ArrayDeque<String> todo = new java.util.ArrayDeque<>(java.util.Arrays.asList(clean.split("/")));
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        int hops = 0;
+        while (!todo.isEmpty()) {
+            String part = todo.pollFirst();
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (part.equals("..")) { if (!out.isEmpty()) out.remove(out.size() - 1); continue; }
+            if (!todo.isEmpty()) {
+                String here = out.isEmpty() ? part : String.join("/", out) + "/" + part;
+                java.nio.file.Path physical = new File(root, here).toPath();
+                if (Files.isSymbolicLink(physical)) {
+                    if (++hops > 40) throw new IOException("too many symlinks resolving " + clean);
+                    String target = Files.readSymbolicLink(physical).toString();
+                    if (target.startsWith("/")) out.clear();
+                    String[] parts = target.split("/");
+                    for (int i = parts.length - 1; i >= 0; i--) todo.addFirst(parts[i]);
+                    continue;
+                }
+            }
+            out.add(part);
+        }
+        return out.isEmpty() ? root : new File(root, String.join("/", out));
     }
 
     private static String clean(String n) {

@@ -1,58 +1,187 @@
-# nx2android (phone app)
+# nx2android-mobile
 
-A phone-side front end for [shirai91/nx2android](https://github.com/shirai91/nx2android), the Switch-to-Android compatibility layer. The porter itself is not copied here: the app downloads upstream's newest commit (falling back to a known-good pinned one) and patches it for ARM phones. All credit for the porter goes to its authors; this repo's history still contains the fork's original commits.
+**Port Nintendo Switch games to Android directly from your phone.**
 
-Ports Switch games to Android **on the phone itself**: no PC, no Termux. The app is a thin shell (WebView + proot + Ubuntu). The GUI, the patches and the porter version live in a small *payload* that updates itself from this repository, so the APK only needs rebuilding when the shell itself changes.
+nx2android-mobile is an Android front end for [shirai91/nx2android](https://github.com/shirai91/nx2android). It brings the porting workflow onto the phone itself, so you do not need a PC or a separate Termux installation.
 
-## Build the APK (no PC needed)
-1. Every push to `main` runs *build-apk* (Actions tab; on a fork, enable Actions once). The finished APK is published at **Releases → latest** (`nx2android.apk`), and as the `nx2android-apk` artifact.
-2. The over-the-air payload is read from this repo (see `app/src/main/assets/nx2a/update.json`), so it must stay public.
-3. Optional, for a stable signature so users can update in place: add the repository secrets `KEYSTORE_B64` (base64 of a .jks), `KEYSTORE_PASS`, `KEYSTORE_ALIAS`. Without them the APK is debug-signed.
+The app combines a lightweight Android shell with a WebView interface, a Linux environment running through proot, and an automatically updated payload containing the GUI and porter integration.
 
-## What updates over the air (no new APK)
-`app/src/main/assets/nx2a/payload/`: `webgui/` (the GUI), `apply_patches.py`, `inner_setup.sh`, `prebuilt.py`, `porter_sync.py` and `payload.json` (versions, file hashes, the pinned porter commit `porter_sha`).
-To ship a change: edit the files → `python3 tools/make_manifest.py --bump` → commit and push. The workflow refuses to build if `payload.json` is stale. Users see "An update is ready, Restart to apply". Downloads are checked against the hashes in `payload.json`; a payload that fails its hashes, or crashes twice at start, is dropped and the bundled one runs. Versions go 1, 3, 5, ...
-- The porter follows upstream's `main` (`porter_track: main`, checked at start and every 6 hours, never during a port). Before swapping it in, our patches are applied to it; if they no longer fit, the working porter is kept. `porter_sha` is the pinned fallback: to pin, remove `porter_track` and change `porter_sha`, then bump. To add system packages: edit `inner_setup.sh`, then `make_manifest.py --setup --bump`.
+> **Important:** This is a game-porting tool, not a Switch emulator. A successful port does not guarantee that a game will run well, or at all, on every Android device. Compatibility depends on the game, its profile, Android device, GPU and driver.
 
-## What needs a new APK
-`launcher.py`, the Java files, the manifest, the proot build, the bundled Ubuntu release.
+## Download
 
-## Using it
-Open the app: first start unpacks Ubuntu (a minute or two) and installs the tools (about 10 minutes, needs internet; keep the app open). Then Setup → set prod.keys and tap *Download missing tools* (the trimmed NDK, about 0.3 GB, plus the ready-made .NET tools), Port → pick the game folder → Port. When it finishes: *Install APK*, then copy the data folder by hand (see below).
-Free space: about 6 GB, plus twice the size of each game.
+Get the newest APK from **[Releases](https://github.com/mrcaddlr/nx2android-mobile/releases/tag/latest)**.
 
-## Credits
-Maintained by [A2redweb](https://github.com/A2redweb), built together with Claude (Anthropic). The porter is [shirai91/nx2android](https://github.com/shirai91/nx2android); see the credits there.
+The latest release is an automated prerelease build. You can also find the APK as the `nx2android-apk` artifact in the repository's **Actions → build-apk** workflow.
 
-## Notes for users
-- Android 14 and newer: Developer options → *Disable child process restrictions*, or Android may kill long builds. Set the app's battery usage to *Unrestricted*.
-- The app targets an old Android API on purpose (proot cannot run programs from app storage on newer targets). That means no Google Play; use the APK from Releases/Actions.
-- You need your own prod.keys and game dumps. Nothing is included.
-- The GUI only listens on 127.0.0.1, and every request needs a random per-launch token, so other apps on the phone cannot drive it.
+Only install APKs from a source you trust. Android may ask you to allow installation from your browser or file manager.
 
-## Supported games
-See [docs/SUPPORTED_GAMES.md](docs/SUPPORTED_GAMES.md): the games upstream supports (generated from its Android profiles), the games this app adds on top (currently Fire Emblem: Three Houses), and games asked for that have no profile yet.
+## What it does
 
-## Games that need adb
+- Runs the Switch-to-Android porting workflow on an Android phone.
+- Downloads and prepares the porter and its required tools.
+- Uses upstream game profiles where available.
+- Includes a small number of app-specific compatibility fixes.
+- Checks for updated app payloads without requiring a new APK for every GUI or porter-integration change.
+- Can install the generated APK and copy its game data to the correct Android location through wireless debugging.
 
-A few games need a step upstream runs on a Mac. With wireless debugging paired to this same phone (Device tab: pair, connect), the app runs that step on the phone instead: the game's Oodle-compressed shaders (e.g. Final Fantasy Resonance) and, added here, the 9 shaders Fire Emblem: Three Houses compiles at boot (captured on the phone, then the normal port continues). Port the game version the profile was tested on (base game plus the update), or the on-device step can crash. The Three Houses capture is new and untested on a real phone: send the log if it fails.
+The app does **not** include Switch game files, firmware, keys or copyrighted game content.
 
-## Storage
-While porting, the porter keeps its working files (the extracted game, shader work) in the app's private storage, which only this app can delete. After a successful port the app deletes them for you (tick *Keep the working files* to keep them for a faster re-port). Port tab → *Free space* shows what is left over from earlier or failed ports and deletes it.
+## Before you start
 
-## Copying the game data
-Android stops apps from writing into another app's `Android/data`, so the app's **Copy data** button works over adb only: it stays locked until a device is connected (Device tab: pair wireless debugging once; the app remembers the pairing and reconnects by itself whenever Wireless debugging is on), then it installs the APK if needed and copies the data into `Android/data/<package>/files`. Without adb, copy the data folder by hand: see [docs/COPY_DATA.md](docs/COPY_DATA.md) (rooted and Shizuku).
+Make sure you have:
 
-## The .NET tools
-The porter needs two C# tools (the extractor and the shader translator). The standard .NET runtime fails to start under proot on some phones ("Failed to create CoreCLR"), so CI builds them as NativeAOT arm64 programs instead, and the app downloads those. The *prebuilt* job (every 6 hours, and on each push) builds them for upstream's newest commit and for the pinned one, starts each for real, and publishes them in **Releases → prebuilt** with a report in the release notes. On the phone, Setup → *Install / check the ready-made tools* downloads, tests and activates them; if there is no build for the phone's exact porter, the newest build is used. Downloads are retried on GitHub's occasional 502/503/504.
+- An ARM64 Android phone with enough free storage.
+- Your own legally obtained game dump and matching `prod.keys`.
+- A reliable internet connection for the first setup and tool downloads.
+- A GPU and driver compatible with the game's graphics requirements.
 
-## Releases
-- `latest`: the APK.
-- `tools`: the trimmed Android NDK (made once by `tools/make_ndk_lite.sh`).
-- `prebuilt`: the NativeAOT .NET tools.
+**GPU compatibility matters.** The current game notes identify Adreno and Xclipse GPUs as supporting the required BC-compressed textures. Mali GPUs, including those commonly found in MediaTek Dimensity devices, and PowerVR GPUs are not expected to work with games that require BC textures.
 
-## Status
-A full port of Dark Souls: Remastered has completed on a Poco X6 with these tools. Copying the data and running the game are still being checked. Game-specific patches (e.g. Dark Souls Remastered) are not kept here: upstream's own profile is used.
+Plan for roughly **6 GB of free space**, plus additional room for the game and its working files. During a port, extracted game data and generated files can require substantially more space.
 
-## Not yet tested on a real device
-The proot build taken from the Termux repository, the Ubuntu release download, and first-run setup on devices other than the author's. If the first start fails, tap *Copy log* and open an issue with it.
+See [Supported games](docs/SUPPORTED_GAMES.md) for the current compatibility notes. A listed status is not a promise of performance on your particular phone.
+
+## First-time setup
+
+The first launch prepares the Linux environment and installs the initial tools. Keep the app open and connected to the internet while this runs.
+
+1. Install and open the APK.
+2. Let the first-run setup finish. The initial environment setup can take several minutes.
+3. Open **Setup**.
+4. Provide your own `prod.keys` file.
+5. Tap **Download missing tools** and allow the downloads and installation checks to finish.
+6. Open **Port**, choose the folder containing your game dump, and start the port.
+
+The trimmed Android NDK and ready-made .NET tools are downloaded separately from the app's APK. The app checks and activates the tools it needs.
+
+## Porting a game
+
+1. Make sure the game dump, update and any required DLC match the version expected by its profile.
+2. Select the game folder in the **Port** tab.
+3. Start the port and keep the app running.
+4. When the process completes, use **Install APK** to install the generated Android package.
+5. Copy the generated game data to the location expected by the Android app.
+
+Some games may need **Experimental** mode or an additional device-side step. Check the game's entry in [docs/SUPPORTED_GAMES.md](docs/SUPPORTED_GAMES.md) before attempting it.
+
+### Copying game data
+
+The generated APK and its data folder are separate. Installing the APK alone is not enough.
+
+The easiest method is the app's **Copy data** button:
+
+1. Enable **Wireless debugging** in Android Developer options.
+2. Open the app's **Device** tab and pair with the phone's wireless debugging service.
+3. Connect the device.
+4. Use **Copy data**.
+
+Android restricts normal apps from writing to another app's `Android/data` directory. The app uses the connected debugging session to perform the copy.
+
+If you need to copy the data manually, see [docs/COPY_DATA.md](docs/COPY_DATA.md) for Shizuku, ADB and rooted-device methods.
+
+## Android settings that may help
+
+- **Android 14 and newer:** Enable Developer options → **Disable child process restrictions** if available. Android may otherwise terminate long-running porting processes.
+- Set the app's battery usage to **Unrestricted** so Android is less likely to stop a long port.
+- Keep the phone cool and avoid running other heavy tasks during a port.
+- Do not force-stop the app or clear its data while a port is running.
+
+The app targets an older Android API level for compatibility with executing programs from its app storage through proot. This is intentional and means it is not distributed through Google Play.
+
+## Game compatibility
+
+Compatibility is profile-based and varies by device. The project uses upstream profiles first and only adds app-specific changes where needed.
+
+- **Playable** means the profile has been reported working on a particular tested setup. It does not guarantee the same result on another phone.
+- **Boots** means the game starts, but full gameplay may not be working.
+- **WIP** means work is still in progress.
+- **Experimental** means the result is uncertain and may fail.
+
+See the live project notes in **[Supported games](docs/SUPPORTED_GAMES.md)** for game versions, tested devices, requirements and app-specific additions.
+
+## Updates and troubleshooting
+
+The app checks this repository for an updated payload. The payload contains the Web GUI, porter integration scripts, setup scripts, profiles and a manifest of file hashes. Most changes to those files can be delivered without rebuilding the APK.
+
+If an update is ready, the app asks you to restart to apply it. Downloads are checked against the manifest. If an update fails its checks or repeatedly fails during startup, the app falls back to its bundled payload.
+
+If setup or porting fails:
+
+1. Check that your game dump, update and keys are correct.
+2. Check the free storage available on the phone.
+3. Check the game's profile and GPU requirements.
+4. Use the app's **Copy log** option.
+5. Include the log, device model, Android version and game version when reporting the problem.
+
+Please do not upload game dumps, title keys, `prod.keys` or other copyrighted or sensitive files to an issue.
+
+## Known limitations
+
+- Not every Switch game has a working Android profile.
+- A profile tested on one device may behave differently on another device or driver.
+- Some games need extra device-side shader work through ADB.
+- Copying game data requires ADB, Shizuku or root access because of Android storage restrictions.
+- First-run setup and tool downloads take time and require internet access.
+- Some app-specific game support is experimental and has not been verified across multiple devices.
+
+## For contributors and maintainers
+
+### What lives in the APK and what updates separately
+
+The Android shell, launcher, Java code, manifest, bundled proot build and Ubuntu root filesystem are part of the APK.
+
+The remotely updated payload lives in:
+
+`app/src/main/assets/nx2a/payload/`
+
+It includes the Web GUI, patching and setup scripts, porter synchronization logic, profiles and `payload.json`.
+
+### Updating the payload
+
+After changing payload files, regenerate the manifest:
+
+```bash
+python3 tools/make_manifest.py --bump
+```
+
+Commit the changed files and push to `main`. The APK workflow validates the payload manifest and refuses to build if it is stale.
+
+For changes to setup packages, use:
+
+```bash
+python3 tools/make_manifest.py --setup --bump
+```
+
+### GitHub Actions
+
+The **build-apk** workflow:
+
+- Validates the Python, shell and Web GUI scripts.
+- Checks that the payload manifest matches the payload files.
+- Builds the release APK.
+- Uploads the APK as the `nx2android-apk` artifact.
+- Publishes the latest APK to the `latest` prerelease.
+
+The workflow also maintains the trimmed Android NDK and builds the porter's NativeAOT .NET tools. The .NET tools are refreshed on a schedule as well as on pushes.
+
+For a stable signing identity across releases, configure these repository secrets:
+
+- `KEYSTORE_B64`: base64-encoded keystore.
+- `KEYSTORE_PASS`: keystore password.
+- `KEYSTORE_ALIAS`: signing key alias.
+
+Without a configured keystore, the workflow uses its fallback signing setup. Users may need to uninstall an APK signed with a different key before installing another build.
+
+## Credits and upstream projects
+
+This project builds on the work of:
+
+- **[A2redweb/nx2android-android-port](https://github.com/A2redweb/nx2android-android-port)** — the Android porting app this fork is based on.
+- **[shirai91/nx2android](https://github.com/shirai91/nx2android)** — the underlying Switch-to-Android porter and game profiles.
+
+Credit for the underlying porter and its original game compatibility work belongs to its respective authors. This fork focuses on its Android app, integration, build pipeline and additional compatibility work.
+
+---
+
+**Use only game files and keys you are legally entitled to use.** This project does not distribute Nintendo Switch games, firmware, keys or other copyrighted game content.

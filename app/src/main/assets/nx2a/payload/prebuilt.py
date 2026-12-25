@@ -13,9 +13,31 @@ REPO = Path(os.environ.get('NX2A_REPO', Path.home() / 'nx2android'))
 NAME = 'nx-tools-{}.tar.xz'
 
 
+_KEY_CACHE = None
+_KEY_CACHE_MARKER = None
+
+
+def invalidate_key_cache():
+    global _KEY_CACHE, _KEY_CACHE_MARKER
+    _KEY_CACHE = None
+    _KEY_CACHE_MARKER = None
+
+
 def key():
-    try: return prebuilt_key.compute(REPO)
-    except OSError: return ''
+    global _KEY_CACHE, _KEY_CACHE_MARKER
+    try:
+        marker = (REPO / '.nx2a_sha').read_text().strip()
+    except OSError:
+        marker = ''
+    if _KEY_CACHE is not None and marker == _KEY_CACHE_MARKER:
+        return _KEY_CACHE
+    try:
+        value = prebuilt_key.compute(REPO)
+    except OSError:
+        return ''
+    _KEY_CACHE = value
+    _KEY_CACHE_MARKER = marker
+    return value
 
 
 def active():

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keeps /root/nx2android complete, at the pinned commit and patched. Safe to call often: it only downloads when files are missing or the pinned commit changed.
 The old tree is renamed aside before the new one goes in, so a failed step can never leave a half-deleted porter behind."""
-import io, json, os, shutil, subprocess, sys, tarfile, time, urllib.request
+import json, os, shutil, subprocess, sys, tarfile, time, urllib.request
 from pathlib import Path
 
 REPO = Path(os.environ.get('NX2A_REPO', Path.home() / 'nx2android'))
@@ -16,7 +16,11 @@ def missing(root=None):
     return [f for f in REQUIRED if not (root / f).is_file()]
 
 
-def complete(): return not missing()
+def complete():
+    # A failed in-place patch may have changed some files before finding an
+    # upstream anchor mismatch. Never run that tree again: force a clean
+    # download and patch attempt on a disposable extraction.
+    return not missing() and not (REPO / '.nx2a_patch_failed').exists()
 
 
 def state():
@@ -63,38 +67,103 @@ def upstream_head():
     return sha
 
 
-def _download(url):
+def _download(url, destination):
+    """Stream the porter archive to disk instead of holding the entire tarball in RAM."""
+    destination = Path(destination)
     last = None
-    for _ in range(3):
-        try: return urllib.request.urlopen(url, timeout=60).read()
-        except Exception as e: last = e; time.sleep(2)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response, destination.open('wb') as out:
+                shutil.copyfileobj(response, out, 1 << 20)
+            return destination.stat().st_size
+        except Exception as e:
+            last = e
+            try: destination.unlink()
+            except OSError: pass
+            if attempt < 2: time.sleep(2)
     raise last
 
 
 def patch():
+    payload_version = str(_payload().get('version', ''))
+    patch_marker = REPO / '.nx2a_patch_version'
+    try: installed_sha = (REPO / '.nx2a_sha').read_text().strip()
+    except OSError: installed_sha = ''
+    expected_marker = f'{payload_version}:{installed_sha}'
+    # The patcher validates many upstream anchors and profile files. Once this
+    # exact payload/porter pair passed, avoid repeating that full walk on every
+    # later build or app-service restart. A payload or porter revision change
+    # automatically invalidates the marker.
+    if complete() and installed_sha and patch_marker.is_file():
+        try:
+            if patch_marker.read_text().strip() == expected_marker:
+                return True, f'porter {installed_sha[:9]} already patched for payload {payload_version}'
+        except OSError:
+            pass
     r = subprocess.run([sys.executable, str(HERE / 'apply_patches.py'), str(REPO)], capture_output=True, text=True)
     out = (r.stdout + r.stderr).strip()
     try: STATUS.write_text(out + f'\nexit {r.returncode}\n')
     except OSError: pass
-    return out
+    if r.returncode == 0:
+        try: (REPO / '.nx2a_patch_failed').unlink()
+        except OSError: pass
+        try: patch_marker.write_text(expected_marker + '\n')
+        except OSError: pass
+        return True, out
+    try:
+        patch_marker.unlink()
+    except OSError:
+        pass
+    # apply_patches.py applies edits incrementally. If a later required patch
+    # fails, quarantine the whole checkout so no build can use a half-patched
+    # porter. sync() will replace it from a fresh archive on the next attempt.
+    try: (REPO / '.nx2a_patch_failed').write_text(out[-12000:] + '\\n')
+    except OSError: pass
+    return False, out
 
 
 def _install(sha, log, must_patch):
     """Downloads sha, checks it is complete and that our patches still fit, then swaps it in. Raises on any problem and leaves the current tree untouched."""
     tmp = REPO.with_name(REPO.name + '.new')
+    archive = REPO.with_name(REPO.name + '.download')
     try:
         url = (os.environ.get('NX2A_PORTER_URL') or 'https://codeload.github.com/shirai91/nx2android/tar.gz/{sha}').format(sha=sha)
-        data = _download(url)
+        size = _download(url, archive)
+        log(f'porter archive downloaded ({size / (1024 * 1024):.1f} MiB); extracting')
         shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
-        with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as t:
-            t.extractall(tmp, filter='data') if hasattr(tarfile, 'data_filter') else t.extractall(tmp)
+        # GNU tar's native gzip/decompression and extraction path avoids Python's
+        # per-member extraction loop on Android phones. Keep the
+        # hardened Python extractor as a compatibility fallback for minimal
+        # rootfs images where tar is absent or lacks the expected options.
+        native_tar = shutil.which('tar')
+        extracted = False
+        if native_tar:
+            try:
+                result = subprocess.run(
+                    [native_tar, '-xzf', str(archive), '-C', str(tmp),
+                     '--no-same-owner', '--no-same-permissions'],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                    text=True, timeout=300)
+                if result.returncode == 0:
+                    extracted = True
+                else:
+                    detail = (result.stderr or '').strip().splitlines()
+                    log('native tar extraction unavailable; using Python fallback'
+                        + (': ' + detail[-1][:180] if detail else ''))
+            except (OSError, subprocess.SubprocessError) as error:
+                log(f'native tar extraction unavailable ({error}); using Python fallback')
+        if not extracted:
+            shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
+            with tarfile.open(archive, mode='r:gz') as t:
+                t.extractall(tmp, filter='data') if hasattr(tarfile, 'data_filter') else t.extractall(tmp)
         kids = list(tmp.iterdir())
         src = kids[0] if len(kids) == 1 and kids[0].is_dir() else tmp
         bad = missing(src)
         if bad: raise RuntimeError('the download is incomplete, missing ' + ', '.join(bad[:3]))
         r = subprocess.run([sys.executable, str(HERE / 'apply_patches.py'), str(src)], capture_output=True, text=True)
-        if r.returncode != 0 and must_patch: raise RuntimeError('our patches no longer fit this commit: ' + (r.stdout + r.stderr).strip().replace(chr(10), ' | ')[:300])
+        if r.returncode != 0: raise RuntimeError('our patches no longer fit this commit: ' + (r.stdout + r.stderr).strip().replace(chr(10), ' | ')[:500])
         (src / '.nx2a_sha').write_text(sha)
+        (src / '.nx2a_patch_version').write_text(f"{_payload().get('version', '')}:{sha}\n")
         old = None
         if REPO.exists():
             old = REPO.with_name(f'{REPO.name}.old{int(time.time())}'); REPO.rename(old)
@@ -105,36 +174,58 @@ def _install(sha, log, must_patch):
         if old is not None: shutil.rmtree(old, ignore_errors=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        try: archive.unlink()
+        except OSError: pass
 
 
 def sync(force=False, log=print):
-    """Returns (ok, message). Follows upstream's newest commit when the payload says porter_track = main; the pinned commit is the known-good fallback."""
-    pl = _payload(); pinned = pl.get('porter_sha'); track = pl.get('porter_track') == 'main'
-    if mode() == 'good' and pl.get('porter_good'): pinned = pl['porter_good']; track = False   # the person's switch: the version known to work, not upstream's newest
+    """Install a fully patched porter. Never report success for an incomplete or unpatched tree."""
+    pl = _payload()
+    pinned = pl.get('porter_sha')
+    track = pl.get('porter_track') == 'main'
+    if mode() == 'good' and pl.get('porter_good'):
+        pinned = pl['porter_good']; track = False
     try: have = (REPO / '.nx2a_sha').read_text().strip()
     except OSError: have = ''
     target = pinned
     if track:
         try: target = upstream_head()
-        except Exception as e: log(f'cannot ask GitHub for the newest porter ({e}); keeping {have[:9] or pinned[:9]}'); target = have or pinned
+        except Exception as e:
+            log(f'cannot ask GitHub for the newest porter ({e}); keeping {have[:9] or pinned[:9]}')
+            target = have or pinned
+
     if not force and complete() and have == target:
-        patch(); return True, 'porter ready (' + have[:9] + ')'
+        ok, out = patch()
+        return (True, 'porter ready (' + have[:9] + ')') if ok else (False, 'porter patch validation failed: ' + out)
+
     msgs = []
-    for sha, must in ((target, True), (pinned, False)):
-        if not sha or (sha == pinned and sha == target and msgs): break
-        if complete() and have == sha and not force: patch(); return True, ' ; '.join(msgs + ['staying on ' + have[:9]])
+    candidates = []
+    for sha, required in ((target, True), (pinned, True)):
+        if sha and all(sha != existing for existing, _ in candidates):
+            candidates.append((sha, required))
+    for sha, required in candidates:
+        if complete() and have == sha and not force:
+            ok, out = patch()
+            if ok: return True, ' ; '.join(msgs + ['staying on ' + have[:9]])
+            msgs.append('existing porter patch validation failed: ' + out)
+            continue
         log(f'downloading the porter ({sha[:9]})')
         try:
-            _install(sha, log, must_patch=must)
-            patch(); return True, ' ; '.join(msgs + [f'porter {sha[:9]} installed and patched'])
+            _install(sha, log, must_patch=required)
+            ok, out = patch()
+            if not ok: raise RuntimeError('installed porter failed patch validation: ' + out)
+            return True, ' ; '.join(msgs + [f'porter {sha[:9]} installed and patched'])
         except Exception as e:
-            m = f'porter {sha[:9]} not installed: {e}'; log(m); msgs.append(m)
+            m = f'porter {sha[:9]} not installed: {e}'
+            log(m); msgs.append(m)
             if complete() and sha == target and track:
-                # keep what works rather than fall back further
-                patch(); return True, ' ; '.join(msgs + [f'keeping {have[:9] or "the current porter"}'])
+                ok, out = patch()
+                if ok: return True, ' ; '.join(msgs + [f'keeping the working porter {have[:9] or "already installed"}'])
+                msgs.append('current porter patch validation failed: ' + out)
+
     try: STATUS.write_text(' ; '.join(msgs) + '\n')
     except OSError: pass
-    return complete(), ' ; '.join(msgs) or 'porter unavailable'
+    return False, ' ; '.join(msgs) or 'porter unavailable'
 
 
 if __name__ == '__main__':

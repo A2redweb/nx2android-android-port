@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Patches a nx2android checkout for an aarch64 phone. Idempotent; each patch reports ok / already / FAILED (upstream text changed)."""
+import ast
 import sys
 from pathlib import Path
 
@@ -19,12 +20,83 @@ def patch(name, rel, marker, edits):
     f.write_text(s); print(f'{name}: ok')
 
 
-# 1. the NDK's own tools are x86-64: use the system clang/glslc with the NDK sysroot, the system clang's headers and the NDK's runtime libraries
-patch('arm host build', 'nxnative/dm/android/build.py', 'NX2A_ARM_HOST', [
-("""host = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64' if sys.platform.startswith('linux') else 'darwin-x86_64'
-bin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'
-CC = str(bin_ / ('clang.exe' if os.name == 'nt' else 'clang'))
-""", """import platform as _pf, shutil as _sh, stat as _st0
+def optional_patch(name, rel, marker, edits):
+    """Apply progress-only instrumentation when its upstream anchors still exist; never block a port over UI telemetry."""
+    global failed
+    f = repo / rel
+    try: source = f.read_text()
+    except OSError as e:
+        print(f'{name}: skipped (cannot read optional progress target: {e})')
+        return
+    if marker in source:
+        print(f'{name}: already')
+        return
+    if any(source.count(old) != 1 for old, _ in edits):
+        print(f'{name}: skipped (upstream layout changed; optional progress instrumentation)')
+        return
+    patch(name, rel, marker, edits)
+
+
+# 1. Android arm64 host compiler support. Handle current and pinned upstream layouts.
+_build = repo / 'nxnative/dm/android/build.py'
+_build_source = _build.read_text() if _build.is_file() else ''
+if 'NX2A_ARM_HOST' in _build_source:
+    # Repair trees patched by the previous app payload, which emitted an invalid
+    # chained assignment in the C++ compiler conditional.
+    _broken_cxx = "else CXX = str(bin_ /"
+    if _broken_cxx in _build_source:
+        _build_source = _build_source.replace(_broken_cxx, "else str(bin_ /", 1)
+        _build.write_text(_build_source)
+        print('arm host build: repaired previous C++ assignment')
+    else:
+        print('arm host build: already')
+else:
+    _new_import = "import argparse, concurrent.futures as cf, os, platform, re, subprocess, sys"
+    _new_out = "out = Path(a.out) if a.out else DM / 'android/out' / (a.game + ('-release' if a.release else ''))"
+    _new_glslc = "GLSLC = Path(a.ndk) / 'shader-tools' / host_dir('shader-tools', 'glslc') / ('glslc.exe' if os.name == 'nt' else 'glslc')"
+    _new_strip = "subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)"
+    _new_cxx = "CXX = str(bin_ / ('clang++.exe' if os.name == 'nt' else 'clang++'))"
+    _old_host = "host = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64' if sys.platform.startswith('linux') else 'darwin-x86_64'\nbin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'\nCC = str(bin_ / ('clang.exe' if os.name == 'nt' else 'clang'))\n"
+    if all(_build_source.count(x) == 1 for x in (_new_import, _new_out, _new_glslc, _new_strip, _new_cxx)):
+        _build_source = _build_source.replace(_new_import, _new_import + "\nimport shutil as _sh, stat as _st0", 1)
+        _setup = _new_out + """
+NX2A_ARM_HOST = sys.platform.startswith('linux') and platform.machine().lower() in ('aarch64', 'arm64')
+if NX2A_ARM_HOST:
+    _sysroot = next(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/sysroot'), None)
+    _ndkres = next(iter(sorted(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/lib/clang/*'))), None)
+    _sys_clang, _sys_clangxx = _sh.which('clang'), _sh.which('clang++')
+    if not (_sysroot and _ndkres and _sys_clang and _sys_clangxx):
+        sys.exit('aarch64 host: install clang and lld; the NDK sysroot is also required')
+    _sysres = Path(subprocess.check_output([_sys_clang, '-print-resource-dir'], text=True).strip())
+    _rd = out / 'resdir'; _rd.mkdir(parents=True, exist_ok=True)
+    for _n, _t in (('include', _sysres / 'include'), ('lib', _ndkres / 'lib')):
+        _l = _rd / _n
+        if _l.is_symlink() or _l.exists():
+            if _l.is_dir() and not _l.is_symlink():
+                import shutil as _shutil
+                _shutil.rmtree(_l)
+            else:
+                _l.unlink()
+        _l.symlink_to(_t)
+    _wrap = out / 'cc-arm'
+    _wrap.write_text(f'#!/bin/sh\\nexec {_sys_clang} --sysroot={_sysroot} -resource-dir={_rd} -rtlib=compiler-rt "$@"\\n')
+    _wrap.chmod(_wrap.stat().st_mode | _st0.S_IXUSR)
+    _cxxwrap = out / 'cxx-arm'
+    _cxxwrap.write_text(f'#!/bin/sh\\nexec {_sys_clangxx} --sysroot={_sysroot} -resource-dir={_rd} -rtlib=compiler-rt "$@"\\n')
+    _cxxwrap.chmod(_cxxwrap.stat().st_mode | _st0.S_IXUSR)
+    CC = str(_wrap)"""
+        _build_source = _build_source.replace(_new_out, _setup, 1)
+        _build_source = _build_source.replace(_new_glslc, _new_glslc + "\nif NX2A_ARM_HOST: GLSLC = Path(_sh.which('glslc') or sys.exit('aarch64 host: install glslc'))", 1)
+        _build_source = _build_source.replace(_new_strip, "subprocess.run([str(_sh.which('llvm-strip') or _sh.which('llvm-strip-18') or 'strip') if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)  # NX2A_STRIPOPT", 1)
+        _build_source = _build_source.replace(_new_cxx, "CXX = str(_cxxwrap) if NX2A_ARM_HOST else " + _new_cxx.split(" = ", 1)[1], 1)
+        _build.write_text(_build_source)
+        print('arm host build: ok')
+        print('arm host c++: patched (adrenotools C++ compiler)')
+    elif _build_source.count(_old_host) == 1:
+        _old_glslc = "GLSLC = Path(a.ndk) / 'shader-tools' / host / ('glslc.exe' if os.name == 'nt' else 'glslc')\n"
+        _old_strip = "subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)"
+        if _build_source.count(_old_glslc) == 1 and _build_source.count(_old_strip) == 1:
+            _legacy = """import platform as _pf, shutil as _sh, stat as _st0
 NX2A_ARM_HOST = sys.platform.startswith('linux') and _pf.machine().lower() in ('aarch64', 'arm64')
 host = 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64' if sys.platform.startswith('linux') else 'darwin-x86_64'
 bin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'
@@ -33,7 +105,7 @@ if NX2A_ARM_HOST:
     _sysroot = next(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/sysroot'), None)
     _ndkres = next(iter(sorted(Path(a.ndk).glob('toolchains/llvm/prebuilt/*/lib/clang/*'))), None)
     _sys_clang = _sh.which('clang')
-    if not (_sysroot and _ndkres and _sys_clang): sys.exit('aarch64 host: need the NDK download (its sysroot) and the system clang (apt install clang lld)')
+    if not (_sysroot and _ndkres and _sys_clang): sys.exit('aarch64 host: need the NDK sysroot and system clang')
     _sysres = Path(subprocess.check_output([_sys_clang, '-print-resource-dir'], text=True).strip())
     _wd = Path(a.out if a.out else DM / 'android/out'); _wd.mkdir(parents=True, exist_ok=True)
     _rd = _wd / 'resdir'; _rd.mkdir(exist_ok=True)
@@ -45,31 +117,45 @@ if NX2A_ARM_HOST:
     _wrap.write_text(f'#!/bin/sh\\nexec {_sys_clang} --sysroot={_sysroot} -resource-dir={_rd} -rtlib=compiler-rt "$@"\\n')
     _wrap.chmod(_wrap.stat().st_mode | _st0.S_IXUSR)
     CC = str(_wrap)
-"""),
-("GLSLC = Path(a.ndk) / 'shader-tools' / host / ('glslc.exe' if os.name == 'nt' else 'glslc')\n",
- "GLSLC = Path(a.ndk) / 'shader-tools' / host / ('glslc.exe' if os.name == 'nt' else 'glslc')\nif NX2A_ARM_HOST: GLSLC = Path(_sh.which('glslc') or sys.exit('aarch64 host: apt install glslc'))\n"),
-("subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)",
- "subprocess.run([str(_sh.which('llvm-strip') or _sh.which('llvm-strip-18') or 'strip') if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)"),
-])
-
-# 1b. the same wrapper for C++ (the custom-driver loader libadrenotools is C++): the trimmed NDK has no clang++, use the system one with the NDK sysroot
-patch('arm host c++', 'nxnative/dm/android/build.py', 'cxx-arm', [
-("""    CXX = str(bin_ / ('clang++.exe' if os.name == 'nt' else 'clang++'))
-""", """    CXX = str(bin_ / ('clang++.exe' if os.name == 'nt' else 'clang++'))
-    if NX2A_ARM_HOST:
-        _sys_cxx = _sh.which('clang++') or (_sys_clang + '++')
-        _wrx = _wd / 'cxx-arm'
-        _wrx.write_text(f'#!/bin/sh\\nexec {_sys_cxx} --sysroot={_sysroot} -resource-dir={_rd} -rtlib=compiler-rt "$@"\\n')
-        _wrx.chmod(_wrx.stat().st_mode | _st0.S_IXUSR)
-        CXX = str(_wrx)
-"""),
-])
+"""
+            _build_source = _build_source.replace(_old_host, _legacy, 1)
+            _build_source = _build_source.replace(_old_glslc, _old_glslc + "if NX2A_ARM_HOST: GLSLC = Path(_sh.which('glslc') or sys.exit('aarch64 host: install glslc'))\n", 1)
+            _build_source = _build_source.replace(_old_strip, "subprocess.run([str(_sh.which('llvm-strip') or _sh.which('llvm-strip-18') or 'strip') if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)  # NX2A_STRIPOPT", 1)
+            _build.write_text(_build_source)
+            print('arm host build: ok (legacy upstream)')
+            print('arm host c++: not needed')
+        else:
+            print('arm host build: FAILED (legacy host-tool anchors changed)'); failed += 1
+    elif 'def host_dir(base, tool):' in _build_source and 'linux-aarch64' in _build_source:
+        print('arm host build: upstream host_dir already supports native linux-aarch64 tools')
+    else:
+        print('arm host build: FAILED (unsupported upstream host-tool layout)'); failed += 1
 
 # 2. every port gets the package unknownnone.nx2android.<game name> unless --package is given
 patch('package names', 'porter/pipeline.py', "'unknownnone.nx2android.'", [
 ('self.package = o.package or ap.package',
  "self.package = o.package or 'unknownnone.nx2android.' + (re.sub(r'^[^a-z]+|[^a-z0-9]', '', ap.name.lower()) or 'game')"),
 ])
+
+# 2b. revert the broken nx_extract cache optimization (NX2A_NXCACHE used an undefined product_cache)
+_pip = repo / 'porter/pipeline.py'
+if _pip.is_file():
+    _ps = _pip.read_text()
+    if 'NX2A_NXCACHE' in _ps:
+        _a = _ps.find('def build_nx_extract_cached(')
+        _b = _ps.find('\n\nPY = sys.executable', _a) if _a >= 0 else -1
+        _call = "nx = build_nx_extract_cached(self.tools['dotnet'], self.work, self.logs, self.env)  # NX2A_NXCACHE"
+        if _a >= 0 and _b >= 0 and _call in _ps:
+            _ps = _ps[:_a] + _ps[_b + 2:]
+            _ps = _ps.replace(_call, "nx = nsp.build_nx_extract(NXNATIVE, self.work, self.logs, self.env)", 1)
+            _pip.write_text(_ps)
+            print('nx_extract cache: reverted')
+        else:
+            print('nx_extract cache: FAILED (patched block did not match)')
+            failed += 1
+    else:
+        print('nx_extract cache: not present')
+
 # 3. prebuilt .NET tools (CI-built, a runtime that starts under proot): used when the app has installed and tested them (NX2A_PREBUILT)
 patch('prebuilt extractor', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PREBUILT', [
 ("""    nx = work / 'tools/nx_extract' / exe
@@ -78,13 +164,32 @@ patch('prebuilt extractor', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PREB
         rmtree(nx.parent); shutil.copytree(Path(os.environ['NX2A_PREBUILT']) / 'nx_extract', nx.parent); return nx
 """),
 ])
-patch('prebuilt translator', 'porter/pipeline.py', 'NX2A_PREBUILT', [
-("""        src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'
-""", """        if os.environ.get('NX2A_PREBUILT') and (Path(os.environ['NX2A_PREBUILT']) / 'dmsh_xlate' / 'dmsh_xlate').is_file():   # NX2A_PREBUILT: the app's prebuilt tools
-            return Path(os.environ['NX2A_PREBUILT']) / 'dmsh_xlate' / 'dmsh_xlate.dll', 'prebuilt'
-        src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'
-"""),
-])
+# The translator builder is top-level in current upstream and nested in the known-good pin.
+_pip = repo / 'porter/pipeline.py'
+if _pip.is_file():
+    _ps = _pip.read_text()
+    _marker = 'NX2A_PREBUILT_TRANSLATOR'
+    _anchors = ["    src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'",
+                "        src = DM / 'gfx/tools/dmsh_xlate'; ryu = DM / 'third_party/ryujinx'"]
+    _anchor = next((x for x in _anchors if _ps.count(x) == 1), None)
+    if _marker in _ps:
+        print('prebuilt translator: already')
+    elif _anchor:
+        _indent = _anchor[:len(_anchor) - len(_anchor.lstrip())]
+        _insert = _anchor + f"""
+{_indent}_prebuilt = os.environ.get('NX2A_PREBUILT')
+{_indent}_prebuilt_exe = Path(_prebuilt) / 'dmsh_xlate' / 'dmsh_xlate' if _prebuilt else None
+{_indent}_prebuilt_dll = Path(_prebuilt) / 'dmsh_xlate' / 'dmsh_xlate.dll' if _prebuilt else None
+{_indent}if _prebuilt_exe and _prebuilt_exe.is_file() and _prebuilt_dll and _prebuilt_dll.is_file(): return _prebuilt_dll, 'prebuilt'  # NX2A_PREBUILT_TRANSLATOR
+"""
+        _ps = _ps.replace(_anchor, _insert, 1)
+        _pip.write_text(_ps)
+        print('prebuilt translator: ok')
+    else:
+        print('prebuilt translator: FAILED (translator builder layout changed)'); failed += 1
+else:
+    print('prebuilt translator: FAILED (porter/pipeline.py missing)'); failed += 1
+
 patch('prebuilt dotnet check', 'porter/toolchain.py', 'NX2A_PREBUILT', [
 ("""    cfg = cfg if cfg is not None else config.load()
     if cfg.get('dotnet') and Path(cfg['dotnet']).is_file(): return Path(cfg['dotnet'])
@@ -98,84 +203,17 @@ patch('prebuilt dotnet check', 'porter/toolchain.py', 'NX2A_PREBUILT', [
 """),
 ])
 
-# 5. run-time GLSLC shaders (Fire Emblem: Three Houses): upstream captures them by booting the game in the Mac host; here the Android host runs as a program on the connected phone (adb), as it already does for Oodle
-patch('device glslc capture', 'porter/pipeline.py', 'NX2A_GLSLC', [
-("""        for k in ('glslc_capture', 'ue_legacy') + """, """        self.glslc_why = src['glslc_capture'][1] if src['glslc_capture'][0] else ''   # NX2A_GLSLC
-        if self.glslc_why:
-            if not self.tools.get('adb'):
-                raise BuildError(f"{self.app_name} compiles some shaders at run time with its own GLSLC ({self.glslc_why}): the port captures them by booting the game on the Android device, so it needs adb and the device even without installing. {NO_ADB}; then connect the device (wireless debugging) and port again")
-            try: Adb(self.tools['adb'], self.o.device or self.cfg.get('device'), log=say).pick()
-            except (AdbError, KeyError) as e: raise BuildError(f"{self.app_name} compiles some shaders at run time with its own GLSLC ({self.glslc_why}): the port captures them by booting the game on the Android device, so connect it (adb) and port again ({e})") from e
-        for k in ('ue_legacy',) + """),
-("""            if getattr(self, "ue_why", ""): self.device_ue()""", """            if getattr(self, 'glslc_why', ''): self.device_glslc()   # NX2A_GLSLC: the run-time shaders, captured on the device before the split reads them
-            if getattr(self, "ue_why", ""): self.device_ue()"""),
-("""    # ---- Unreal Engine shader code archives decoded with the game's own Oodle on the device""", r"""    GDEV = '/data/local/tmp/nx2a-glslc'
-    def device_glslc(self):
-        # the shaders the game compiles at run time with its own GLSLC: the Android host, built as a program without graphics, boots the game on the connected phone with DM_GLSLC_CAPTURE
-        # (dm/host/hle_glslc.c) and the outputs come back to <version dir>/glslc_capture, where the split reads them. First with the big RomFS files as empty stand-ins of the right size (the capture
-        # happens in the first second of boot), then, if that did not capture everything, with the whole RomFS
-        import shlex, time
-        want = nsp.glslc_wanted(self.g)
-        have = lambda d: (nsp.glslc_done(d / 'glslc_capture') >= want) if want else bool(nsp.glslc_done(d / 'glslc_capture'))
-        todo = [v for v in self.versions if not have(self.dirs[v])]
-        PROG.add(1); PROG.stage('GLSLC capture')
-        if not todo:
-            say('reusing the captured run-time shaders'); PROG.end('reused'); return
-        if todo != [self.pkg_ver]:
-            PROG.end(ok=False)
-            raise BuildError(f"the run-time shader capture runs the packed version {self.pkg_ver}'s code; {', '.join(v for v in todo if v != self.pkg_ver)} needs a capture of its own")
-        d, G, SECS = self.dirs[self.pkg_ver], self.GDEV, 60
-        rom, cap, log = d / 'RomFS', d / 'glslc_capture.partial', self.logs / 'glslc_capture.log'
-        adb = Adb(self.tools['adb'], self.o.device or self.cfg.get('device'), log=say); adb.pick()
-        host = self.aw / 'host-glslc'
-        PROG.set(step='building the host as a tool (no graphics)')
-        nsp.run([PY, DM / 'android/build.py', '--game', self.g.id, '--ndk', self.tools['ndk'], '--out', host, '--exe', '--gfx', 'null', '--release', '--jobs', str(self.o.jobs)],
-                self.logs / 'android_glslc_host.log', env=self.env)
-        big = sorted((p.relative_to(rom).as_posix(), p.stat().st_size) for p in rom.rglob('*') if p.is_file() and p.stat().st_size > (64 << 20))
-        rounds = [False, True] if 0 < len(big) <= 200 else [True]
-        got, tail = set(), ''
-        try:
-            for full in rounds:
-                PROG.set(step='sending the game to the phone' + ('' if full else ' (big files as empty stand-ins)'))
-                adb.shell(f'pkill -f {G}/dmhost; rm -rf {G}/cap {G}/save {G}/temp {G}/mods {G}/dmhost; mkdir -p {G}/mods {G}/RomFS {G}/cap {G}/save {G}/temp', check=False)
-                adb.push_file(host / 'dmhost', f'{G}/dmhost')
-                adb.push_tree(self.patched, f'{G}/mods')
-                adb.push_file(self.g.table('shader_map.tsv'), f'{G}/shader_map.tsv')
-                if full:
-                    if big: adb.shell('; '.join(f'rm -f {shlex.quote(G + "/RomFS/" + r)}' for r, _ in big), check=False)
-                    adb.push_tree(rom, f'{G}/RomFS')
-                else:
-                    adb.push_tree(rom, f'{G}/RomFS', skip=[r for r, _ in big])
-                    adb.shell('; '.join(f'mkdir -p {shlex.quote(os.path.dirname(G + "/RomFS/" + r))}; truncate -s {s} {shlex.quote(G + "/RomFS/" + r)}' for r, s in big))
-                PROG.set(step='booting the game on the phone until it has compiled its shaders')
-                env = f'DM_ROOT={G} DM_ROMFS={G}/RomFS DM_SAVE={G}/save DM_TEMP={G}/temp DM_GLSLC_CAPTURE={G}/cap DM_NVN_SHMAP={G}/shader_map.tsv'
-                adb.shell(f'cd {G} && chmod 755 dmhost && ({env} timeout {SECS} ./dmhost mods > run.log 2>&1 &); sleep 1; echo started')
-                t0, last, same = time.time(), -1, 0
-                while time.time() - t0 < SECS + 10:
-                    time.sleep(2)
-                    f = (adb.shell(f'echo $(ls {G}/cap 2>/dev/null | wc -l) $(pidof dmhost | wc -w)', check=False) or '').split()
-                    n, alive = (int(f[0]), int(f[1])) if len(f) == 2 and all(x.isdigit() for x in f) else (0, 1)
-                    PROG.set(done=n, total=len(want) if want else None, unit='shaders')
-                    same = same + 1 if n == last else 0; last = n
-                    if (want and n >= len(want)) or not alive or (not want and n and same >= 3): time.sleep(2); break
-                adb.shell('pkill -f dmhost', check=False)
-                tail = adb.shell(f'tail -n 40 {G}/run.log', check=False) or ''
-                log.write_text(tail, encoding='utf-8')
-                nsp.rmtree(cap); cap.mkdir(parents=True)
-                adb.run('pull', f'{G}/cap/.', str(cap), check=False)
-                got = nsp.glslc_done(cap)
-                if (got >= want) if want else got: break
-                if not full: say(f'[RED] the capture with stand-in files got {len(got)} shaders{f" of {len(want)}" if want else ""}: trying again with the whole RomFS on the phone')
-        finally:
-            adb.shell(f'pkill -f {G}/dmhost; rm -rf {G}', check=False)
-        if not (got >= want if want else got):
-            PROG.end(ok=False)
-            PROG.say(f'---- the game on the phone, last lines ({log}) ----\n' + tail.rstrip('\n'))
-            raise BuildError(f'captured only {len(got)} run-time shaders' + (f', the profile needs {len(want)}' if want else '') + f' (host output: {log})')
-        nsp.swap_in(cap, d / 'glslc_capture'); PROG.end(f'{len(got)} shaders captured on the device')
+# 5. Runtime GLSLC capture was implemented for an older pipeline layout. Newer upstream
+# revisions use a different capture flow, so do not fail installation just because that
+# legacy insertion point no longer exists. Unsupported games still receive upstream's
+# explicit graphics/capture diagnostic instead of a partially installed porter.
+_glslc_pipeline = (repo / 'porter/pipeline.py').read_text() if (repo / 'porter/pipeline.py').is_file() else ''
+if "for k in ('glslc_capture', 'ue_legacy') +" in _glslc_pipeline:
+    print('device glslc capture: legacy pipeline detected; custom device capture patch needs updating')
+    failed += 1
+else:
+    print('device glslc capture: legacy patch not applicable to this upstream revision')
 
-    # ---- Unreal Engine shader code archives decoded with the game's own Oodle on the device"""),
-])
 
 # 5b. the null graphics backend does not link as a program: gl_android.c (always compiled) calls two Vulkan present functions that only the Vulkan backend defines
 patch('null graphics link', 'nxnative/dm/android/gfx_null.c', 'NX2A_NULLSTUB', [
@@ -205,8 +243,8 @@ patch('survey census skipped', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_C
 
 # 5e. stripping the host library only makes it smaller: the Ubuntu strip could not read the library's architecture for Rune Factory (the build then stopped), so a failed strip is no longer an error
 patch('strip optional', 'nxnative/dm/android/build.py', 'NX2A_STRIPOPT', [
-("""if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)""",
- """if NX2A_ARM_HOST else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)  # NX2A_STRIPOPT"""),
+("""subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)""",
+ """subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=False)  # NX2A_STRIPOPT"""),
 ])
 
 # 5f. this app's own Android keys for an experimental port (profiles/<title id>.android.tsv: env rows and the like), added once to the android.tsv the porter writes; a game upstream has an android.tsv for never gets them
@@ -223,9 +261,27 @@ patch('profile overlays', 'porter/pipeline.py', 'NX2A_OVERLAY', [
 ])
 
 # 6. when the on-device host fails, keep its whole output (the grep for two words left nothing to read for exit 139)
-patch('device host log', 'porter/pipeline.py', "tail -n 30 job.log'", [
-("""echo "exit $?"; grep -a -e DM_OODLE_JOB -e RED job.log | tail -5'""", """echo "exit $?"; tail -n 30 job.log'"""),
-])
+# Preserve the complete device-host log on both upstream command layouts.
+_log_pipe = repo / 'porter/pipeline.py'
+if _log_pipe.is_file():
+    _lp = _log_pipe.read_text()
+    _log_marker = "tail -n 30 job.log'"
+    _log_old = "f'grep -a -e DM_OODLE_JOB -e RED job.log | tail -5'"
+    _log_new = "f'> job.log 2>&1; echo \"exit $?\"; grep -a -e DM_OODLE_JOB -e RED -e FATAL -e CRASH job.log | tail -8'"
+    _log_newer = "f'> job.log 2>&1; echo \"exit $?\"; tail -n 30 job.log'"
+    if _log_marker in _lp:
+        print('device host log: already')
+    elif _lp.count(_log_new) == 1:
+        _lp = _lp.replace(_log_new, _log_newer, 1); _log_pipe.write_text(_lp)
+        print('device host log: ok')
+    elif _lp.count(_log_old) == 1:
+        _lp = _lp.replace(_log_old, "f'tail -n 30 job.log'", 1); _log_pipe.write_text(_lp)
+        print('device host log: ok')
+    else:
+        print('device host log: skipped (upstream logging layout changed)')
+else:
+    print('device host log: skipped (pipeline.py missing)')
+
 
 # 5g. the host cuts a big memory pool into fixed 256 MB chunks and a buffer that crosses a chunk's end gets no GPU buffer (Three Houses' field model of the lead): the chunk size can be set per game (DM_VK_ZC_CHUNK_MB, a multiple of 64; 256 = upstream's)
 patch('zero-copy chunk size', 'nxnative/dm/android/gfx_vk_core.c', 'NX2A_ZCCHUNK', [
@@ -296,24 +352,585 @@ if _newer: patch('shader translator errors in the log (newer)', 'porter/pipeline
 """),
 ])
 if not _newer: patch('shader translator lines in the log', 'porter/pipeline.py', 'NX2A_XLERR2', [
-("""            elif s.startswith('[RED] this Python has no zstd'): say(s)""", """            elif s.startswith('[RED] translator:'): say(s)   # NX2A_XLERR2
-            elif s.startswith('[RED] this Python has no zstd'): say(s)"""),
+("""        def line(s):
+            if m := re.match(r'translating (\\d+) shaders', s): PROG.set(step=f'translating {int(m.group(1)):,} shaders')
+""", """        def line(s):
+            if m := re.match(r'translating (\\d+) shaders', s): PROG.set(step=f'translating {int(m.group(1)):,} shaders')
+            elif s.startswith('[RED] translator:'): say(s)   # NX2A_XLERR2
+"""),
 ])
 
 # 5j. clang / lld crash now and then inside the phone's Ubuntu (ld.lld "Segmentation fault" in realloc while linking the adrenotools libraries, Three Houses): the same command is run again, up to three times
-patch('retry crashed tools', 'nxnative/dm/android/build.py', 'NX2A_RETRY', [
-("""import argparse, concurrent.futures as cf, os, re, subprocess, sys
-""", """import argparse, concurrent.futures as cf, os, re, subprocess, sys
+# Retry only transient native compiler/linker crashes; both upstream import layouts.
+_retry_build = repo / 'nxnative/dm/android/build.py'
+if _retry_build.is_file():
+    _rs = _retry_build.read_text()
+    if 'NX2A_RETRY' in _rs:
+        print('retry crashed tools: already')
+    else:
+        _imports = ["import argparse, concurrent.futures as cf, os, platform, re, subprocess, sys",
+                    "import argparse, concurrent.futures as cf, os, re, subprocess, sys",
+                    "import argparse, concurrent.futures as cf, os, platform, re, shutil, subprocess, sys",
+                    "import argparse, concurrent.futures as cf, os, re, shutil, subprocess, sys"]
+        _line = next((x for x in _imports if _rs.count(x) == 1), None)
+        if _line:
+            _retry = """
 _real_run = subprocess.run   # NX2A_RETRY
 def _retry_run(*a, **k):
     for _ in range(3):
         r = _real_run(*a, **k)
         err = getattr(r, 'stderr', None) or ''
-        if r.returncode and (r.returncode < 0 or 'Segmentation fault' in err or 'PLEASE submit a bug report' in err): print('a build tool crashed: running it again', file=sys.stderr); continue
+        if r.returncode and (r.returncode < 0 or 'Segmentation fault' in err or 'PLEASE submit a bug report' in err):
+            print('a build tool crashed: running it again', file=sys.stderr)
+            continue
         break
     return r
 subprocess.run = _retry_run
+"""
+            _rs = _rs.replace(_line, _line + _retry, 1)
+            _retry_build.write_text(_rs)
+            print('retry crashed tools: ok')
+        else:
+            print('retry crashed tools: FAILED (build.py import layout changed)'); failed += 1
+else:
+    print('retry crashed tools: FAILED (build.py missing)'); failed += 1
+
+# 2c. Android shared-storage cleanup
+# Android's shared-storage FUSE layer can report ENOTEMPTY while rmtree is
+# removing a populated RomFS tree. Retry the partially completed removal; each
+# pass removes more entries and avoids aborting after the APK has already built.
+patch('shared-storage data cleanup', 'porter/datapack.py', 'NX2A_RMTREE', [
+("if dst.exists(): shutil.rmtree(dst)", """if dst.exists():   # NX2A_RMTREE
+        import errno as _nx2a_errno, time as _nx2a_time
+        for _nx2a_try in range(12):
+            try:
+                shutil.rmtree(dst)
+                break
+            except OSError as _nx2a_err:
+                if _nx2a_err.errno not in (_nx2a_errno.ENOTEMPTY, _nx2a_errno.EBUSY, _nx2a_errno.EACCES):
+                    raise
+                if _nx2a_try == 11:
+                    raise
+                _nx2a_time.sleep(0.25 * (_nx2a_try + 1))"""),
+])
+
+
+# 5k. stream real file-scan progress during shader splitting (the upstream scanner normally prints only after every file has finished)
+optional_patch('shader scan progress', 'nxnative/dm/gfx/tools/shader_split.py', 'NX2A_PROGRESS_SCAN', [
+("""import collections, concurrent.futures as cf, hashlib, json, os, re, struct, subprocess, sys
+""", """import collections, concurrent.futures as cf, hashlib, json, os, re, struct, subprocess, sys, time
+"""),
+("""    with cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, {}, zdicts)) as ex:
+        results += list(ex.map(scan_file, big)) + list(ex.map(scan_file, files, chunksize=16))
+""", """    with cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, {}, zdicts)) as ex:
+        # Keep completion order separate from result order: duplicate shader keys must retain the same first-source choice as upstream.
+        jobs = big + files
+        total, done, last = len(jobs), 0, time.monotonic()
+        completed = {}
+        pending = {ex.submit(scan_file, job): i for i, job in enumerate(jobs)}
+        print(f'NX2A_PROGRESS 0 {total}', flush=True)
+        while pending:
+            ready, _ = cf.wait(pending, timeout=1.0, return_when=cf.FIRST_COMPLETED)
+            for future in ready:
+                index = pending.pop(future)
+                completed[index] = future.result()
+                done += 1
+            now = time.monotonic()
+            if ready or now - last >= 1.0:
+                print(f'NX2A_PROGRESS {done} {total}', flush=True)
+                last = now
+        results += [completed[i] for i in range(total)]
 """),
 ])
+
+# 5l. turn shader scanner progress lines into live build progress events in the app
+optional_patch('shader scan progress events', 'nxnative/scripts/build_ipa_from_nsp.py', 'NX2A_PROGRESS_PIPELINE', [
+("""    run([py, repo / 'dm/gfx/tools/shader_split.py', ','.join(map(str, roms)), ','.join(map(str, mains)), tmp / 'pkg'] + [tmp / 'tables' / n for n in names], logs / 'shader_split.log', env=env)
+""", """    def _shader_scan_line(line):
+        if line.startswith('NX2A_PROGRESS '):
+            try:
+                done, total = (int(x) for x in line.split()[1:3])
+                PROG.set(done=done, total=total, unit='files')
+            except (ValueError, TypeError):
+                pass
+    run([py, repo / 'dm/gfx/tools/shader_split.py', ','.join(map(str, roms)), ','.join(map(str, mains)), tmp / 'pkg'] + [tmp / 'tables' / n for n in names], logs / 'shader_split.log', env=env, on_line=_shader_scan_line)
+"""),
+])
+
+
+# 5m. report real file-count progress while the data pack is assembled. The old callback only changed the step label,
+# so the final data-pack stage had no measurable fraction and the UI could only spin.
+optional_patch('data pack file progress', 'porter/datapack.py', 'NX2A_PACK_PROGRESS', [
+("""from porter.upstream import settings_registry
+""", """from porter.upstream import settings_registry, PROG
+"""),
+("""def link_tree(src, dst):   # (files, bytes)
+""", """def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
+"""),
+("""            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+""", """            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+            if on_file: on_file()
+"""),
+("""    n = b = 0
+    for what, src, sub in (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'), ('the system data', sysdata, 'sysdata'),
+                           *((f'mod {i + 1}\\'s RomFS files', m, f'{ROMFS_MODS}/{i}') for i, m in enumerate(romfs_mods))):
+""", """    n = b = 0
+    parts = (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'), ('the system data', sysdata, 'sysdata'),
+             *((f'mod {i + 1}\\'s RomFS files', m, f'{ROMFS_MODS}/{i}') for i, m in enumerate(romfs_mods)))
+    sets = {**profile.settings, **(settings or {})}
+    total = sum(1 for _, src, _ in parts if src for p in src.rglob('*') if p.is_file())
+    total += int(bool(shaders)) + len(files or {}) + 1 + int(bool(sets)) + 1
+    done = 0
+    def _nx2a_tick(what):
+        nonlocal done
+        done += 1
+        if progress: progress(what)
+        PROG.set(done=done, total=total, unit='files')
+    for what, src, sub in parts:
+"""),
+("""        if progress: progress(what)
+        dn, db = link_tree(src, tmp / sub); n += dn; b += db
+""", """        if progress: progress(what)
+        dn, db = link_tree(src, tmp / sub, lambda: _nx2a_tick(what)); n += dn; b += db
+"""),
+("""    if shaders: link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size   # none for an OpenGL ES game
+    for name, src in (files or {}).items(): shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+""", """    if shaders:
+        link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size
+        _nx2a_tick('Vulkan shaders')
+    for name, src in (files or {}).items():
+        shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+        _nx2a_tick('extra files')
+"""),
+("""    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    if sets := {**profile.settings, **(settings or {})}: (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+""", """    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    _nx2a_tick('environment settings')
+    if sets:
+        (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+        _nx2a_tick('settings')
+"""),
+("""    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+""", """    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+    _nx2a_tick('data-pack manifest')
+"""),
+])
+
+
+# The pinned porter has an older, smaller data-pack layout. Keep the same telemetry
+# without changing its one-argument progress callback or its data-pack contents.
+optional_patch('data pack file progress (pinned)', 'porter/datapack.py', 'NX2A_PACK_PROGRESS', [
+("""def link_tree(src, dst):   # (files, bytes)
+""", """def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
+"""),
+("""            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+""", """            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+            if on_file: on_file()
+"""),
+("""    n = b = 0
+    for what, src, sub in (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc')):
+        if not src: continue
+        if progress: progress(what)
+        dn, db = link_tree(src, tmp / sub); n += dn; b += db
+    link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size
+    for name, src in (files or {}).items(): shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+""", """    n = b = 0
+    parts = (('the rewritten modules', patched, 'mods'), ('the RomFS', romfs, 'RomFS'), ('the DLC', aoc, 'aoc'))
+    sets = {**profile.settings, **(settings or {})}
+    total = sum(1 for _, src, _ in parts if src for p in src.rglob('*') if p.is_file())
+    total += 1 + len(files or {}) + 1 + int(bool(sets)) + 1
+    done = 0
+    def _nx2a_tick(what):
+        nonlocal done
+        done += 1
+        if progress: progress(what)
+        from porter.upstream import PROG
+        PROG.set(done=done, total=total, unit='files')
+    for what, src, sub in parts:
+        if not src: continue
+        if progress: progress(what)
+        dn, db = link_tree(src, tmp / sub, lambda: _nx2a_tick(what)); n += dn; b += db
+    link_or_copy(shaders, tmp / 'shaders.dmsv'); n += 1; b += shaders.stat().st_size
+    _nx2a_tick('Vulkan shaders')
+    for name, src in (files or {}).items():
+        shutil.copyfile(src, tmp / name); n += 1; b += Path(src).stat().st_size
+        _nx2a_tick('extra files')
+"""),
+("""    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    if sets := {**profile.settings, **(settings or {})}: (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+""", """    (tmp / 'env.txt').write_text('\\n'.join(rows) + '\\n', encoding='utf-8', newline='\\n')
+    _nx2a_tick('environment settings')
+    if sets:
+        (tmp / 'settings.txt').write_text(''.join(f'{k}={v}\\n' for k, v in sets.items()), encoding='utf-8', newline='\\n')
+        _nx2a_tick('settings')
+"""),
+("""    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+""", """    (tmp / MANIFEST).write_text(json.dumps(man, indent=2), encoding='utf-8')
+    _nx2a_tick('data-pack manifest')
+"""),
+])
+
+
+# 5p. Avoid repeating Directory.CreateDirectory for every extracted file. RomFS trees
+# contain many files per directory; creating each parent repeatedly adds avoidable
+# Android filesystem/FUSE calls. Keep this local to Copy and preserve file ordering.
+_copy = repo / 'nxnative/dm/tools/nx_extract/Program.cs'
+if _copy.is_file():
+    _cs = _copy.read_text()
+    _start = _cs.find('static void Copy(IFileSystem fs, string dst, string cmpDir)')
+    _end = _cs.find('    static void Write(', _start) if _start >= 0 else -1
+    if _start < 0 or _end < 0:
+        print('extract directory cache: skipped (Copy method layout changed)')
+    else:
+        _body = _cs[_start:_end]
+        if 'NX2A_EXTRACT_DIRCACHE' in _body:
+            print('extract directory cache: already')
+        elif _body.count('Directory.CreateDirectory(op);') == 1 and _body.count('Directory.CreateDirectory(Path.GetDirectoryName(op));') == 1:
+            _body = _body.replace(
+                'long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];',
+                'long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];\n        var madeDirs = new HashSet<string>(StringComparer.Ordinal);   // NX2A_EXTRACT_DIRCACHE'
+            )
+            _body = _body.replace('Directory.CreateDirectory(op); continue;', 'if (madeDirs.Add(op)) Directory.CreateDirectory(op); continue;')
+            _body = _body.replace('Directory.CreateDirectory(Path.GetDirectoryName(op)); n++; bytes += e.Size;',
+                'string parent = Path.GetDirectoryName(op);\n            if (madeDirs.Add(parent)) Directory.CreateDirectory(parent);\n            n++; bytes += e.Size;')
+            _cs = _cs[:_start] + _body + _cs[_end:]
+            _copy.write_text(_cs)
+            print('extract directory cache: ok')
+        else:
+            print('extract directory cache: skipped (Copy method anchors changed)')
+else:
+    print('extract directory cache: skipped (nx_extract source missing)')
+
+# Upgrade the first parallel-link implementation in already-installed porter trees.
+# Those trees carry the old marker and no longer match the original sequential anchor.
+_dp = repo / 'porter/datapack.py'
+if _dp.is_file():
+    _ds = _dp.read_text()
+    if 'NX2A_PARALLEL_LINK' in _ds and 'NX2A_PARALLEL_LINK_V2' not in _ds:
+        _a = _ds.find('def link_tree(src, dst, on_file=None):')
+        _b = _ds.find('    return n, b', _a) if _a >= 0 else -1
+        if _a >= 0 and _b >= 0:
+            _b = _ds.find('\n', _b)
+            _fn = '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK_V2
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    workers = max(2, min(12, os.cpu_count() or 4))
+    limit = workers * 2
+    def _one(s):
+        size = s.stat().st_size
+        link_or_copy(s, dst / s.relative_to(src))
+        return size
+    n = b = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = set()
+        for root, _, names in os.walk(src):
+            for name in names:
+                pending.add(pool.submit(_one, Path(root) / name))
+                if len(pending) >= limit:
+                    ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in ready:
+                        b += future.result(); n += 1
+                        if on_file: on_file()
+        while pending:
+            ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in ready:
+                b += future.result(); n += 1
+                if on_file: on_file()
+    return n, b
+'''
+            _ds = _ds[:_a] + _fn + _ds[_b + 1:]
+            _dp.write_text(_ds)
+            print('data pack parallel link: upgraded to v2')
+        else:
+            print('data pack parallel link: FAILED (old linker block not found)')
+            failed += 1
+
+# 5o. Parallel RomFS linking. Shared-storage copies are I/O-bound, so run them concurrently.
+optional_patch('data pack parallel link', 'porter/datapack.py', 'NX2A_PARALLEL_LINK_V2', [
+('''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS
+    n = b = 0
+    for root, _, files in os.walk(src):
+        for f in files:
+            s = Path(root) / f
+            link_or_copy(s, dst / s.relative_to(src)); n += 1; b += s.stat().st_size
+            if on_file: on_file()
+    return n, b
+''', '''def link_tree(src, dst, on_file=None):   # (files, bytes); NX2A_PACK_PROGRESS, NX2A_PARALLEL_LINK_V2
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    workers = max(2, min(12, os.cpu_count() or 4))
+    limit = workers * 2
+    def _one(s):
+        size = s.stat().st_size
+        link_or_copy(s, dst / s.relative_to(src))
+        return size
+    n = b = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        pending = set()
+        for root, _, names in os.walk(src):
+            for name in names:
+                pending.add(pool.submit(_one, Path(root) / name))
+                if len(pending) >= limit:
+                    ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for future in ready:
+                        b += future.result(); n += 1
+                        if on_file: on_file()
+        while pending:
+            ready, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in ready:
+                b += future.result(); n += 1
+                if on_file: on_file()
+    return n, b
+'''),
+('''    total = sum(1 for _, src, _ in parts if src for p in src.rglob('*') if p.is_file())
+''', '''    total = sum(len(names) for _, src, _ in parts if src for _, _, names in os.walk(src))
+'''),
+])
+
+# 5n. Give the in-game pause/settings panel a restrained iOS-style light surface:
+# system blue selection, readable dark type, quiet separators, and clear inactive controls.
+_pause_edits = [
+("""static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_ACCENT[4] = {255, 60, 142, 255};""",
+ """static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_TEXT[4] = {29, 29, 31, 255}, C_ACCENT[4] = {0, 122, 255, 255};  // NX2A_APPLE_PAUSE_UI"""),
+("""static const uint8_t bg[4] = {14, 14, 20, 236}, field[4] = {255, 255, 255, 30}, key[4] = {255, 255, 255, 26}, dim[4] = {200, 200, 210, 255};""",
+ """static const uint8_t bg[4] = {248, 248, 250, 250}, field[4] = {255, 255, 255, 255}, key[4] = {242, 242, 247, 255}, dim[4] = {110, 110, 115, 255};"""),
+("""cv_text(cv, (W - cv_text_w(title, ts)) / 2, H * 0.07f, title, ts, C_WHITE);""",
+ """cv_text(cv, (W - cv_text_w(title, ts)) / 2, H * 0.07f, title, ts, C_TEXT);"""),
+("""cv_text(cv, 2 * pad, H * 0.205f, s, xs, C_WHITE);""",
+ """cv_text(cv, 2 * pad, H * 0.205f, s, xs, C_TEXT);"""),
+("""i == OVK_OK && i != sel ? C_ACCENT : C_WHITE""",
+ """i == sel ? C_WHITE : C_TEXT"""),
+("""static const uint8_t C_BG[4] = {14, 14, 20, 236}, C_LINE[4] = {255, 255, 255, 40}, C_HI[4] = {255, 255, 255, 34}, C_DIM[4] = {200, 200, 210, 255}, C_OFF[4] = {80, 80, 92, 255},
+                     C_KNOB_OFF[4] = {215, 215, 222, 255};""",
+ """static const uint8_t C_BG[4] = {248, 248, 250, 250}, C_LINE[4] = {60, 60, 67, 30}, C_HI[4] = {0, 122, 255, 24}, C_DIM[4] = {110, 110, 115, 255}, C_OFF[4] = {232, 232, 237, 255},
+                     C_KNOB_OFF[4] = {255, 255, 255, 255};"""),
+("""static const uint8_t face[4] = {255, 255, 255, 30}, rim[4] = {255, 255, 255, 90};""",
+ """static const uint8_t face[4] = {242, 242, 247, 255}, rim[4] = {210, 210, 215, 255};"""),
+("""cv_text(cv, b[0] + (b[2] - cv_text_w(l, s)) / 2, b[1] + b[3] / 2, l, s, C_WHITE);""",
+ """cv_text(cv, b[0] + (b[2] - cv_text_w(l, s)) / 2, b[1] + b[3] / 2, l, s, fill || held ? C_WHITE : C_TEXT);"""),
+("""cv_text(cv, r[0] + rh * 0.15f, cy, OVM_LABELS[it], is, row == sel ? C_WHITE : C_DIM);""",
+ """cv_text(cv, r[0] + rh * 0.15f, cy, OVM_LABELS[it], is, row == sel ? C_TEXT : C_DIM);"""),
+("""cv_text(cv, x1 - cv_text_w(v, is), cy, v, is, C_WHITE);""",
+ """cv_text(cv, x1 - cv_text_w(v, is), cy, v, is, C_TEXT);"""),
+("""x == OVX_FAILED ? C_ACCENT : C_WHITE""",
+ """x == OVX_FAILED ? C_ACCENT : C_TEXT"""),
+("""cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_WHITE);""",
+ """cv_text(cv, pr[0] + (pr[2] - cv_text_w(q, qs)) / 2, pr[1] + pr[3] * 0.27f, q, qs, C_TEXT);"""),
+]# The pause-menu palette is optional across upstream UI refactors. Adapt the
+# three labels whose identifiers changed in the current upstream layout.
+_pause_file = repo / 'nxnative/dm/android/gfx_vk_present.c'
+if _pause_file.is_file():
+    _gfx = _pause_file.read_text()
+    if 'NX2A_APPLE_PAUSE_UI' in _gfx:
+        print('in-game pause menu appearance: already')
+    else:
+        if _gfx.count("static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_ACCENT[4] = {255, 60, 142, 255}, C_HOT[4] = {255, 64, 48, 255};") == 1:
+            _pause_edits[0] = (
+                "static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_ACCENT[4] = {255, 60, 142, 255}, C_HOT[4] = {255, 64, 48, 255};",
+                "static const uint8_t C_WHITE[4] = {255, 255, 255, 255}, C_TEXT[4] = {29, 29, 31, 255}, C_ACCENT[4] = {0, 122, 255, 255}, C_HOT[4] = {255, 64, 48, 255};  // NX2A_APPLE_PAUSE_UI")
+            _pause_edits[8] = (
+                "cv_text(target, r[0] + rh * 0.15f, cy, lbl, is, row == sel ? C_WHITE : C_DIM);",
+                "cv_text(target, r[0] + rh * 0.15f, cy, lbl, is, row == sel ? C_TEXT : C_DIM);")
+            _pause_edits[9] = (
+                "cv_text(target, x1 - cv_text_w(v, vs), cy, v, vs, C_WHITE);",
+                "cv_text(target, x1 - cv_text_w(v, vs), cy, v, vs, C_TEXT);")
+        _bad = next((old for old, new in _pause_edits if _gfx.count(old) != 1), None)
+        if _bad is None:
+            for _old, _new in _pause_edits: _gfx = _gfx.replace(_old, _new, 1)
+            _pause_file.write_text(_gfx)
+            print('in-game pause menu appearance: ok')
+        else:
+            print(f'in-game pause menu appearance: skipped (upstream UI changed: {_bad[:50]!r})')
+else:
+    print('in-game pause menu appearance: skipped (gfx_vk_present.c missing)')
+
+# Fast environment doctor: memoize discovery and overlap independent probes.
+# Fast environment doctor: cache repeated discovery and overlap independent probes.
+_toolchain = repo / 'porter/toolchain.py'
+if _toolchain.is_file():
+    _ts = _toolchain.read_text()
+    if 'NX2A_FAST_DOCTOR' in _ts:
+        print('fast environment doctor: already')
+    else:
+        _edits = [
+            ("from dataclasses import dataclass, field\n", "from dataclasses import dataclass, field\n\nimport concurrent.futures as _cf, functools  # NX2A_FAST_DOCTOR\n"),
+            ("def dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}\n", "@functools.lru_cache(maxsize=16)\ndef dotnet_sdks(dotnet):   # {'10.0.402': '/usr/local/share/dotnet/sdk', ...}\n"),
+            ("timeout=60)", "timeout=6)"),
+            ("def _importable(m):\n", "@functools.lru_cache(maxsize=32)\ndef _importable(m):\n"),
+            ("    ndk, rev = find_ndk(cfg)\n", "    with _cf.ThreadPoolExecutor(max_workers=3) as _pool:\n        _ndkf = _pool.submit(find_ndk, cfg)\n        _dnf = _pool.submit(find_dotnet, cfg)\n        _adbf = _pool.submit(find_adb, cfg)\n        ndk, rev = _ndkf.result()\n        dn = _dnf.result()\n        adb = _adbf.result()\n"),
+            ("    dn = find_dotnet(cfg)\n", ""),
+            ("    adb = find_adb(cfg)\n", ""),
+        ]
+        _bad = next((old for old, new in _edits if _ts.count(old) != 1), None)
+        if _bad is None:
+            for _old, _new in _edits: _ts = _ts.replace(_old, _new, 1)
+            _toolchain.write_text(_ts)
+            print('fast environment doctor: ok')
+        else:
+            print(f'fast environment doctor: FAILED (upstream doctor layout changed: {_bad[:50]!r})')
+            failed += 1
+else:
+    print('fast environment doctor: FAILED (porter/toolchain.py missing)')
+    failed += 1
+
+# Verify the compact RomFS baseline map before using it for update reconstruction.
+optional_patch('RomFS baseline reconstruction fixture', 'tests/nx_extract_integrity_fixture.cs', 'NX2A_ROMFS_BASELINE_FIXTURE', [
+    ("using System;\n", "using System;\nusing System.Collections.Generic;\n"),
+    ("    static int Main(string[] args) {\n", """    static int BaselineCase(string output) {   // NX2A_ROMFS_BASELINE_FIXTURE
+        var builder = new RomFsBuilder();
+        byte[] first = Payload(), second = new byte[1537];
+        for (int i = 0; i < second.Length; i++) second[i] = (byte)(i * 29 + 11);
+        builder.AddFile("/sample.bin", new StorageFile(new MemoryStorage(first), OpenMode.Read));
+        builder.AddFile("/nested/second.bin", new StorageFile(new MemoryStorage(second), OpenMode.Read));
+        builder.AddFile("/nested/empty.bin", new StorageFile(new MemoryStorage(Array.Empty<byte>()), OpenMode.Read));
+        using var image = builder.Build();
+        image.GetSize(out long imageSize).ThrowIfFailure();
+        if (imageSize > int.MaxValue) return 94;
+        byte[] original = new byte[(int)imageSize];
+        image.Read(0, original.AsSpan()).ThrowIfFailure();
+        using var fs = new RomFsFileSystem(new MemoryStorage(original));
+        var extents = new List<(long Start, long Length, string Path)>();
+        foreach (DirectoryEntryEx e in fs.EnumerateEntries("*", SearchOptions.RecurseSubdirectories)) {
+            if (e.Type != DirectoryEntryType.File) continue;
+            if (!fs.FileTable.TryOpenFile(e.FullPath, out RomFileInfo info) || info.Length != e.Size) return 95;
+            long start = fs.Header.DataOffset + info.Offset;
+            if (info.Offset < 0 || info.Length < 0 || start < fs.Header.DataOffset || start > imageSize - info.Length) return 96;
+            extents.Add((start, info.Length, e.FullPath));
+        }
+        extents.Sort((a, b) => a.Start.CompareTo(b.Start));
+        byte[] sidecar = (byte[])original.Clone();
+        long previousEnd = 0;
+        foreach (var extent in extents) {
+            if (extent.Start < previousEnd) return 97;
+            if (extent.Length > 0) Array.Clear(sidecar, (int)extent.Start, (int)extent.Length);
+            previousEnd = extent.Start + extent.Length;
+        }
+        byte[] rebuilt = (byte[])sidecar.Clone();
+        foreach (var extent in extents) {
+            byte[] bytes = new byte[(int)extent.Length];
+            if (bytes.Length > 0) {
+                using var f = new UniqueRef<IFile>();
+                fs.OpenFile(ref f.Ref, extent.Path.ToU8Span(), OpenMode.Read).ThrowIfFailure();
+                f.Get.Read(out long got, 0, bytes, ReadOption.None).ThrowIfFailure();
+                if (got != bytes.Length) return 98;
+                bytes.CopyTo(rebuilt, (int)extent.Start);
+            }
+        }
+        if (!original.AsSpan().SequenceEqual(rebuilt)) return 99;
+        File.WriteAllBytes(output, rebuilt);
+        return 0;
+    }
+
+    static int Main(string[] args) {
+"""),
+    ("            if (mode == \"usage\") return (int)Call(\"Main\", (object)Array.Empty<string>());\n",
+     "            if (mode == \"baseline\") return BaselineCase(args[1]);\n            if (mode == \"usage\") return (int)Call(\"Main\", (object)Array.Empty<string>());\n"),
+]);
+optional_patch('RomFS baseline reconstruction test', 'tests/test_extract_integrity.py', 'test_romfs_baseline_reconstruction_is_byte_exact', [
+    ("    def test_fatal_metadata_integrity_is_reported_even_with_allow_damaged(self):\n",
+     "    def test_romfs_baseline_reconstruction_is_byte_exact(self):\n        r, out = self.run_case('baseline')\n        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)\n        self.assertTrue(out.is_file())\n\n    def test_fatal_metadata_integrity_is_reported_even_with_allow_damaged(self):\n")
+]);
+
+
+# 7. Cross-platform extraction deduplication: use hard links when APFS clonefile is unavailable.
+patch('RomFS hard-link deduplication', 'nxnative/dm/tools/nx_extract/Program.cs', 'NX2A_HARDLINK', [
+("""    [DllImport("libc", SetLastError = true)] static extern int clonefile(string src, string dst, uint flags);
+""", """    [DllImport("libc", SetLastError = true)] static extern int clonefile(string src, string dst, uint flags);
+    [DllImport("libc", SetLastError = true, EntryPoint = "link")] static extern int hardlink(string src, string dst);  // NX2A_HARDLINK
+"""),
+("""        long n = 0, cloned = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];
+""", """        long n = 0, cloned = 0, linked = 0, bytes = 0, written = 0; byte[] buf = new byte[4 << 20], cb = new byte[4 << 20];
+"""),
+("""                if (File.Exists(op)) File.Delete(op);
+                if (clonefile(cp, op, 0) != 0) throw new IOException($"clonefile {cp} → {op} failed: errno {Marshal.GetLastWin32Error()}");
+                cloned++; continue;
+""", """                if (File.Exists(op)) File.Delete(op);
+                try {
+                    if (clonefile(cp, op, 0) == 0) { cloned++; continue; }
+                } catch (EntryPointNotFoundException) { } catch (DllNotFoundException) { }
+                if (OperatingSystem.IsLinux() || OperatingSystem.IsAndroid() || OperatingSystem.IsMacOS()) {
+                    try { if (hardlink(cp, op) == 0) { linked++; continue; } }
+                    catch (EntryPointNotFoundException) { } catch (DllNotFoundException) { }
+                }
+                // Unsupported filesystem or cross-device path: safely write an independent copy.
+"""),
+("""        Console.WriteLine($"{dst}: {n} files {bytes / 1048576.0:F1} MB, {cloned} identical to the compare dir (cloned), {written / 1048576.0:F1} MB newly written");
+""", """        Console.WriteLine($"{dst}: {n} files {bytes / 1048576.0:F1} MB, {cloned} cloned, {linked} hard-linked to the compare dir, {written / 1048576.0:F1} MB newly written");
+"""),
+]);
+# Cross-platform deduplication probe. Upstream has changed this function's
+# explanatory comment/body more than once, so identify it structurally instead
+# of pinning the patch to an obsolete exact source snippet.
+_probe_file = repo / 'nxnative/scripts/build_ipa_from_nsp.py'
+if _probe_file.is_file():
+    _probe_source = _probe_file.read_text()
+    if 'NX2A_HARDLINK_PROBE' in _probe_source:
+        print('cross-platform deduplication probe: already')
+    else:
+        try:
+            _tree = ast.parse(_probe_source)
+            _fn = next((n for n in _tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'can_clone'), None)
+            if _fn is None:
+                raise ValueError('can_clone() function not found')
+            _lines = _probe_source.splitlines(keepends=True)
+            _new_fn = """def can_clone(d):   # whether this volume supports clones or same-volume hard links; otherwise nx_extract copies files
+    a, b = d / '.clone_test', d / '.clone_test2'
+    try:
+        a.write_bytes(b'x')
+        rmtree(b)
+        try:
+            if ctypes.CDLL(None, use_errno=True).clonefile(str(a).encode(), str(b).encode(), 0) == 0:
+                return True
+        except (AttributeError, OSError):
+            pass
+        try:
+            os.link(a, b)
+            return True
+        except OSError:
+            return False
+    finally:
+        rmtree(a)
+        rmtree(b)
+
+
+"""
+            _lines[_fn.lineno - 1:_fn.end_lineno] = [_new_fn]
+            _updated = ''.join(_lines)
+            ast.parse(_updated)
+            _probe_file.write_text(_updated)
+            print('cross-platform deduplication probe: ok')
+        except Exception as _e:
+            print(f'cross-platform deduplication probe: FAILED ({_e})')
+            failed += 1
+else:
+    print('cross-platform deduplication probe: FAILED (porter script missing)'); failed += 1
+
+
+
+patch('Android pipeline RomFS deduplication', 'porter/pipeline.py', 'NX2A_ANDROID_DEDUP', [
+("""        self.dirs = {ver: nsp.extract(nx, o.keys, ex, ver, *picks[ver], None, self.logs, g) for ver in self.versions}
+""", """        self.dirs = {}
+        _compare_romfs = None
+        for _ver in self.versions:
+            _base, _update = picks[_ver]
+            self.dirs[_ver] = nsp.extract(nx, o.keys, ex, _ver, _base, _update, _compare_romfs, self.logs, g)
+            if _update is None and _compare_romfs is None and nsp.can_clone(ex):
+                _compare_romfs = self.dirs[_ver] / 'RomFS'  # NX2A_ANDROID_DEDUP
+""")
+]);
+
+try:
+    from apply_baseline import apply as _apply_baseline
+    _apply_baseline(repo, Path(__file__).resolve().parent)
+except Exception as _baseline_error:
+    print(f'original-dump-free update baseline: FAILED ({_baseline_error})')
+    failed += 1
+
+
+
+try:
+    from fsr1_patch import apply as _apply_fsr1
+    _apply_fsr1(repo, Path(__file__).resolve().parent)
+except Exception as _fsr1_error:
+    print(f'FSR 1 EASU integration: FAILED ({_fsr1_error})')
+    failed += 1
 
 sys.exit(1 if failed else 0)

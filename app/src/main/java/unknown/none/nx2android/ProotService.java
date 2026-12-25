@@ -7,6 +7,13 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.os.Environment;
+import android.os.Build;
+import android.opengl.EGL14;
+import android.opengl.EGLConfig;
+import android.opengl.EGLContext;
+import android.opengl.EGLDisplay;
+import android.opengl.EGLSurface;
+import android.opengl.GLES20;
 import android.os.IBinder;
 import android.os.PowerManager;
 
@@ -68,21 +75,26 @@ public class ProotService extends Service {
     @Override public void onDestroy() {
         running = false; ready = false;
         if (server != null) server.destroy();
-        if (wl != null && wl.isHeld()) wl.release();
+        releaseWakeLock();
         super.onDestroy();
     }
 
     private Notification notification(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("nx2a", "nx2android", NotificationManager.IMPORTANCE_LOW));
-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(this, "nx2a").setContentTitle("nx2android").setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_nx2a).setColor(0xFF2E2BD9).setContentIntent(pi).setOngoing(true).build();
     }
 
+    private String lastShown = "";
+
     /** Updates the ongoing notification (pct below 0 = no bar). */
     private void show(String text, int pct) {
-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        String key = text + "|" + pct;
+        if (key.equals(lastShown)) return;        // do not repost an unchanged notification every poll
+        lastShown = key;
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(this, "nx2a").setContentTitle("nx2android").setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_nx2a).setColor(0xFF2E2BD9).setContentIntent(pi).setOngoing(true);
         if (pct >= 0) b.setProgress(100, pct, false);
@@ -92,7 +104,7 @@ public class ProotService extends Service {
     private void notifyDone(String text) {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("nx2a_done", "Finished tasks", NotificationManager.IMPORTANCE_DEFAULT));
-        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), 0);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(2, new Notification.Builder(this, "nx2a_done").setContentTitle("nx2android").setContentText(text)
                 .setSmallIcon(R.drawable.ic_stat_nx2a).setContentIntent(pi).setAutoCancel(true).build());
     }
@@ -131,7 +143,10 @@ public class ProotService extends Service {
                     if (wasRunning) {
                         wasRunning = false;
                         int code = o.isNull("code") ? 0 : o.optInt("code", 0);
-                        notifyDone(code == 0 ? label(kind) + " finished" : label(kind) + " stopped (exit " + code + "). Open the app for details.");
+                        String failure = o.optString("failure", "");
+                        String result = code == 0 ? label(kind) + " finished"
+                                : label(kind) + " failed (exit " + code + ")" + (failure.isEmpty() ? ". Open the app for details." : ": " + failure);
+                        notifyDone(result);
                     }
                     show("nx2android is ready", -1);
                 }
@@ -158,7 +173,15 @@ public class ProotService extends Service {
             copyAssets("nx2a", new File(root, "nx2a"));
             writeFakeProc();
             File mark = new File(root, "root/.nx2a_setup");
-            if (!mark.exists()) {
+            int setupVersion = currentSetupVersion(root);
+            String installedSetup = "";
+            if (mark.isFile()) {
+                try (BufferedReader markerReader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(mark), StandardCharsets.UTF_8))) {
+                    String markerLine = markerReader.readLine();
+                    installedSetup = markerLine == null ? "" : markerLine;
+                } catch (IOException ignored) { }
+            }
+            if (!String.valueOf(setupVersion).equals(installedSetup.trim())) {
                 log("Installing the build tools (needs internet, about 10 minutes)...");
                 show("Installing the build tools (first run)", -1);
                 int rc = runLogged(proot("bash /nx2a/payload/inner_setup.sh", null));
@@ -171,15 +194,24 @@ public class ProotService extends Service {
         } catch (Throwable t) {
             log("ERROR: " + t);
             failed = true; running = false;
+            releaseWakeLock();
+            show("Setup failed. Open nx2android for details.", -1);
         }
+    }
+
+    private synchronized void releaseWakeLock() {
+        if (wl != null && wl.isHeld()) {
+            try { wl.release(); } catch (RuntimeException ignored) { }
+        }
+        wl = null;
     }
 
     /** The bundle is a gzip file stored as rootfs.bin. Build tools rewrite assets named *.gz (they unpack them and drop the extension), which broke the first release. */
     private InputStream openRootfs() throws IOException {
         try {
-            return new GZIPInputStream(new BufferedInputStream(getAssets().open("rootfs.bin"), 1 << 16));
+            return new GZIPInputStream(new BufferedInputStream(getAssets().open("rootfs.bin"), 1 << 18), 1 << 18);
         } catch (java.io.FileNotFoundException e) {
-            return new BufferedInputStream(getAssets().open("rootfs.tar"), 1 << 16);   // a build tool already unpacked it
+            return new BufferedInputStream(getAssets().open("rootfs.tar"), 1 << 18);   // a build tool already unpacked it
         }
     }
 
@@ -299,6 +331,19 @@ public class ProotService extends Service {
     }
 
     /** Android hides some /proc files from apps; tools that read them get these stand-ins. */
+    private int currentSetupVersion(File root) {
+        File manifest = new File(root, "nx2a/payload/payload.json");
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(manifest), StandardCharsets.UTF_8))) {
+            StringBuilder json = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) json.append(line);
+            return new JSONObject(json.toString()).optInt("setup", 1);
+        } catch (Exception e) {
+            log("Could not read setup version from payload manifest: " + e.getMessage());
+            return 1;
+        }
+    }
+
     private void writeFakeProc() throws IOException {
         File d = new File(getFilesDir(), "fakeproc");
         d.mkdirs();
@@ -425,6 +470,43 @@ public class ProotService extends Service {
         return p.waitFor();
     }
 
+    /** Read the actual GLES renderer from Android rather than guessing the GPU from the SoC name. */
+    private String detectGpuRenderer() {
+        EGLDisplay display = EGL14.EGL_NO_DISPLAY;
+        EGLContext context = EGL14.EGL_NO_CONTEXT;
+        EGLSurface surface = EGL14.EGL_NO_SURFACE;
+        try {
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+            if (display == EGL14.EGL_NO_DISPLAY) return "";
+            int[] version = new int[2];
+            if (!EGL14.eglInitialize(display, version, 0, version, 1)) return "";
+            int[] configAttrs = {EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                    EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE};
+            EGLConfig[] configs = new EGLConfig[1];
+            int[] count = new int[1];
+            if (!EGL14.eglChooseConfig(display, configAttrs, 0, configs, 0, 1, count, 0) || count[0] < 1) return "";
+            int[] contextAttrs = {EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE};
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, contextAttrs, 0);
+            if (context == EGL14.EGL_NO_CONTEXT) return "";
+            int[] surfaceAttrs = {EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE};
+            surface = EGL14.eglCreatePbufferSurface(display, configs[0], surfaceAttrs, 0);
+            if (surface == EGL14.EGL_NO_SURFACE || !EGL14.eglMakeCurrent(display, surface, surface, context)) return "";
+            String renderer = GLES20.glGetString(GLES20.GL_RENDERER);
+            return renderer == null ? "" : renderer.trim();
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            try {
+                if (display != EGL14.EGL_NO_DISPLAY) {
+                    EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                    if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface);
+                    if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
+                    EGL14.eglTerminate(display);
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
     private void startServer() throws Exception {
         byte[] rnd = new byte[24];
         new SecureRandom().nextBytes(rnd);
@@ -435,7 +517,13 @@ public class ProotService extends Service {
         env.put("NX2A_TOKEN", token);
         env.put("NX2A_PORT", String.valueOf(PORT));
         env.put("NX2A_REPO", "/root/nx2android");
-        log("Starting the GUI (the first start also fetches the porter, up to a minute)...");
+        env.put("NX2A_DEVICE_MODEL", Build.MODEL == null ? "" : Build.MODEL);
+        env.put("NX2A_DEVICE_MANUFACTURER", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER);
+        env.put("NX2A_DEVICE_SOC", Build.VERSION.SDK_INT >= 31 && Build.SOC_MODEL != null ? Build.SOC_MODEL : "");
+        env.put("NX2A_DEVICE_GPU", detectGpuRenderer());
+        env.put("NX2A_DEVICE_ABI", Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "");
+        env.put("NX2A_ANDROID_API", String.valueOf(Build.VERSION.SDK_INT));
+        log("Starting the local porter service (the first start also fetches the porter, up to a minute)...");
         final Process p = proot("exec /root/venv/bin/python /nx2a/launcher.py", env).start();
         server = p;
         new Thread(() -> {
@@ -443,8 +531,10 @@ public class ProotService extends Service {
                 String ln;
                 while ((ln = rd.readLine()) != null) log(ln);
             } catch (IOException ignored) { }
-            ready = false; failed = true;
+            ready = false; failed = true; running = false;
             log("The GUI process ended. Tap Retry.");
+            releaseWakeLock();
+            show("The GUI stopped. Open nx2android for details.", -1);
         }, "nx2a-pump").start();
         for (int i = 0; i < 600; i++) {
             if (!p.isAlive()) throw new IOException("the GUI process stopped (exit " + p.exitValue() + ")");
@@ -464,15 +554,32 @@ public class ProotService extends Service {
         if (list == null || list.length == 0) {
             File parent = dst.getParentFile();
             if (parent != null) parent.mkdirs();
+            if (dst.isFile() && sameAsset(path, dst)) return;
             try (InputStream in = getAssets().open(path); OutputStream out = new FileOutputStream(dst)) {
                 byte[] b = new byte[1 << 16];
                 int n;
-                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                while ((n = in.read(b)) != -1) out.write(b, 0, n);
             }
             return;
         }
         dst.mkdirs();
         for (String n : list) copyAssets(path + "/" + n, new File(dst, n));
+    }
+
+    /** Avoid rewriting the bundled payload on every service start when its contents are unchanged. */
+    private boolean sameAsset(String asset, File file) {
+        try (InputStream in = getAssets().open(asset);
+             InputStream existing = new BufferedInputStream(new java.io.FileInputStream(file))) {
+            byte[] a = new byte[1 << 15], b = new byte[1 << 15];
+            while (true) {
+                int na = in.read(a), nb = existing.read(b);
+                if (na != nb) return false;
+                if (na < 0) return true;
+                for (int i = 0; i < na; i++) if (a[i] != b[i]) return false;
+            }
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static void write(File f, String text) throws IOException {
